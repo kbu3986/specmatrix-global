@@ -305,11 +305,40 @@ const colHeaders =
             fC: isKo ? "Shimano 12단 호환" : "Shimano 12s Ready",
           };
 
+const csvHeaders = isKo
+  ? [
+      "모델명",
+      "브랜드",
+      "카테고리",
+      "신뢰도 점수",
+      colHeaders.m1,
+      colHeaders.m2,
+      colHeaders.m3,
+      colHeaders.m4,
+      "MSRP 참고가",
+      "판정",
+      "URL",
+    ]
+  : [
+      "Model",
+      "Brand",
+      "Category",
+      "Trust Score",
+      colHeaders.m1,
+      colHeaders.m2,
+      colHeaders.m3,
+      colHeaders.m4,
+      "MSRP Ref.",
+      "Status",
+      "URL",
+    ];
+
 const clientPayload = {
   basePath: BASE_PATH,
   locale,
   vertical,
   vsPairs: vsPairSet,
+  csvHeaders,
 };
 ---
 
@@ -394,13 +423,35 @@ const clientPayload = {
           <span>{colHeaders.fC}</span>
         </label>
       </div>
-      <button
-        type="button"
-        id="mx-copy-filter"
-        class="inline-flex items-center gap-1.5 rounded border border-white/15 bg-[#111111] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#d8d8d8] transition-colors hover:border-[#dafa9c] hover:text-[#dafa9c]"
-      >
-        <span>{isKo ? "필터 링크 복사" : "Copy Filter Link"}</span>
-      </button>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          id="mx-copy-filter"
+          class="inline-flex items-center gap-1.5 rounded border border-white/15 bg-[#111111] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#d8d8d8] transition-colors hover:border-[#dafa9c] hover:text-[#dafa9c]"
+        >
+          <span>{isKo ? "필터 링크 복사" : "Copy Filter Link"}</span>
+        </button>
+        <button
+          type="button"
+          id="mx-export-csv"
+          class="inline-flex items-center gap-1.5 rounded border border-white/15 bg-[#111111] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#d8d8d8] transition-colors hover:border-[#dafa9c] hover:text-[#dafa9c] disabled:cursor-not-allowed disabled:opacity-45"
+          title={isKo ? "현재 표시 중인 모델만 UTF-8 CSV로 내보냅니다" : "Export currently visible rows as UTF-8 CSV"}
+        >
+          <svg
+            class="h-3.5 w-3.5 shrink-0"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M8 2.5v7.5m0 0L5.25 7.25M8 10l2.75-2.75M2.5 11.5v1.25A1.25 1.25 0 0 0 3.75 14h8.5a1.25 1.25 0 0 0 1.25-1.25V11.5" />
+          </svg>
+          <span id="mx-export-csv-label">{isKo ? "CSV 다운로드" : "Export CSV"}</span>
+        </button>
+      </div>
     </div>
   </div>
 
@@ -493,13 +544,23 @@ const clientPayload = {
               class="mx-row"
               data-slug={r.slug}
               data-name={r.name.toLowerCase()}
+              data-csv-model={r.name}
               data-brand={r.brand}
               data-cat={r.category}
+              data-cat-label={r.categoryLabel}
+              data-trust={String(r.trustScore)}
               data-msrp={r.msrp ?? ""}
+              data-msrp-disp={r.msrpDisplay}
               data-m1={r.metric1 ?? ""}
+              data-m1-disp={r.metric1Display}
               data-m2={r.metric2 ?? ""}
+              data-m2-disp={r.metric2Display}
               data-m3={r.metric3 ?? ""}
+              data-m3-disp={r.metric3Display}
               data-m4={r.metric4 ?? ""}
+              data-m4-disp={r.metric4Display}
+              data-status={r.compatBadge}
+              data-href={r.href}
               data-fa={r.flagA ? "1" : "0"}
               data-fb={r.flagB ? "1" : "0"}
               data-fc={r.flagC ? "1" : "0"}
@@ -559,7 +620,13 @@ const clientPayload = {
     const cfgEl = document.getElementById("mx-config-data");
     const tbody = document.getElementById("mx-tbody");
     if (!cfgEl || !tbody) return;
-    let cfg: { basePath?: string; locale: string; vertical: string; vsPairs: string[] };
+    let cfg: {
+      basePath?: string;
+      locale: string;
+      vertical: string;
+      vsPairs: string[];
+      csvHeaders?: string[];
+    };
     try {
       cfg = JSON.parse(cfgEl.textContent || "{}");
     } catch {
@@ -579,6 +646,8 @@ const clientPayload = {
     const flagC = document.getElementById("mx-flag-c") as HTMLInputElement | null;
     const resetBtn = document.getElementById("mx-reset");
     const copyFilterBtn = document.getElementById("mx-copy-filter") as HTMLButtonElement | null;
+    const exportCsvBtn = document.getElementById("mx-export-csv") as HTMLButtonElement | null;
+    const exportCsvLabel = document.getElementById("mx-export-csv-label");
     const countLabel = document.getElementById("mx-count-label");
     const sortBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".mx-sort-btn"));
 
@@ -724,6 +793,9 @@ const clientPayload = {
       if (countLabel) {
         countLabel.textContent = `${visible} / ${allRows.length} ${isKo ? "개 모델 표시 중" : "models shown"}`;
       }
+      if (exportCsvBtn) {
+        exportCsvBtn.disabled = visible === 0;
+      }
       if (syncHash) syncHashFromState();
     }
 
@@ -840,6 +912,105 @@ const clientPayload = {
             copyFilterBtn.classList.remove("border-[#1f5c3e]", "text-[#7ee8b7]", "bg-[#0d261a]");
           }, 1800);
         });
+      });
+    }
+
+    if (exportCsvBtn) {
+      const defCsvLabel = isKo ? "CSV 다운로드" : "Export CSV";
+      let csvResetTimer = 0;
+
+      const escapeCsvCell = (raw: string): string => {
+        const str = String(raw ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+        if (/[",\n\r]/.test(str)) {
+          return `"${str.replace(/"/g, '""')}"`;
+        }
+        return str;
+      };
+
+      const resolveRowUrl = (rawHref: string): string => {
+        if (!rawHref) return "";
+        try {
+          return new URL(rawHref, window.location.origin).href;
+        } catch {
+          return rawHref;
+        }
+      };
+
+      exportCsvBtn.addEventListener("click", () => {
+        const visibleRows = Array.from(
+          tbody.querySelectorAll<HTMLTableRowElement>(".mx-row")
+        ).filter((tr) => tr.style.display !== "none");
+
+        if (visibleRows.length === 0) return;
+
+        const headers =
+          Array.isArray(cfg.csvHeaders) && cfg.csvHeaders.length === 11
+            ? cfg.csvHeaders
+            : [
+                "Model",
+                "Brand",
+                "Category",
+                "Trust Score",
+                "Metric 1",
+                "Metric 2",
+                "Metric 3",
+                "Metric 4",
+                "MSRP Ref.",
+                "Status",
+                "URL",
+              ];
+
+        const lines: string[] = [headers.map(escapeCsvCell).join(",")];
+        visibleRows.forEach((tr) => {
+          const rowValues = [
+            tr.getAttribute("data-csv-model") || "",
+            tr.getAttribute("data-brand") || "",
+            tr.getAttribute("data-cat-label") || tr.getAttribute("data-cat") || "",
+            tr.getAttribute("data-trust") || "",
+            tr.getAttribute("data-m1-disp") || "",
+            tr.getAttribute("data-m2-disp") || "",
+            tr.getAttribute("data-m3-disp") || "",
+            tr.getAttribute("data-m4-disp") || "",
+            tr.getAttribute("data-msrp-disp") || "",
+            tr.getAttribute("data-status") || "",
+            resolveRowUrl(tr.getAttribute("data-href") || ""),
+          ];
+          lines.push(rowValues.map(escapeCsvCell).join(","));
+        });
+
+        const csvPayload = `\uFEFF${lines.join("\r\n")}\r\n`;
+        const blob = new Blob([csvPayload], { type: "text/csv;charset=utf-8;" });
+        const blobUrl = URL.createObjectURL(blob);
+        const dl = document.createElement("a");
+        dl.href = blobUrl;
+        dl.download = `specmatrix-${cfg.vertical}-${cfg.locale}.csv`;
+        dl.style.display = "none";
+        document.body.appendChild(dl);
+        dl.click();
+        document.body.removeChild(dl);
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+
+        track("matrix_csv_export", {
+          vertical: cfg.vertical,
+          locale: cfg.locale,
+          row_count: visibleRows.length,
+          total_rows: allRows.length,
+          sorted_by: sortKey || "default",
+          filtered: visibleRows.length < allRows.length,
+        });
+
+        if (exportCsvLabel) {
+          exportCsvLabel.textContent = isKo
+            ? `CSV 저장됨 (${visibleRows.length}건) ✓`
+            : `CSV Exported (${visibleRows.length}) ✓`;
+        }
+        exportCsvBtn.classList.add("border-[#1f5c3e]", "text-[#7ee8b7]", "bg-[#0d261a]");
+        if (csvResetTimer) window.clearTimeout(csvResetTimer);
+        csvResetTimer = window.setTimeout(() => {
+          if (exportCsvLabel) exportCsvLabel.textContent = defCsvLabel;
+          exportCsvBtn.classList.remove("border-[#1f5c3e]", "text-[#7ee8b7]", "bg-[#0d261a]");
+          csvResetTimer = 0;
+        }, 2000);
       });
     }
 

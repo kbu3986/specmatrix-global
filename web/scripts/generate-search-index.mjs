@@ -133,6 +133,16 @@ function main() {
       k: "tire pressure hookless etrto tss bar psi road cycling tubeless 타이어 공기압 후크리스 튜블리스",
       p: "/tools/tire-pressure-guard/",
     },
+    {
+      t: "tool",
+      v: "tools",
+      en: "Verification Methodology & Live Audit Telemetry",
+      ko: "데이터 검증 방법론 · 72종 실시간 감사 대시보드",
+      sub_en: "Live 72-SKU evidence quotes, circuit breaker, IG & 0-dead-link QA",
+      sub_ko: "72종 1차 근거 원문 · 서킷브레이커 · SERP IG · 링크 헬스 실시간 감사",
+      k: "methodology audit telemetry verification evidence quotes trust score ig circuit breaker inspector qa 검증 방법론 감사 대시보드 신뢰도 출처",
+      p: "/methodology/",
+    },
   ];
 
   // 2. SKUs, VS pairs, and Matrices across all 4 verticals

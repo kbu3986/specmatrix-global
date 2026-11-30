@@ -705,7 +705,7 @@ const jsonLd = [
             </div>
           </div>
 
-          <div class="mt-5 space-y-4">
+          <div class="mt-4 space-y-3">
             <div>
               <div class="flex items-center justify-between text-xs font-semibold">
                 <span id="cmp-bar-name-a" class="truncate pr-2 text-neutral-200">
@@ -737,6 +737,189 @@ const jsonLd = [
                 ></div>
               </div>
             </div>
+          </div>
+
+          <!-- 4-Axis Priority Radar SVG Chart -->
+          <div class="mt-4 rounded-md border border-white/10 bg-[#0f0f0f] p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                {isKo ? "4축 우선순위 비교 레이더" : "4-AXIS PRIORITY RADAR"}
+              </span>
+              <div class="flex items-center gap-2.5 font-mono text-[10px] text-neutral-400">
+                <span class="inline-flex items-center gap-1 text-sky-300">
+                  <span class="inline-block h-2 w-2 rounded-full bg-[#38bdf8]"></span>A
+                </span>
+                <span class="inline-flex items-center gap-1 text-emerald-300">
+                  <span class="inline-block h-2 w-2 rounded-full bg-[#34d399]"></span>B
+                </span>
+                <span class="inline-flex items-center gap-1 text-[#dafa9c]">
+                  <span class="inline-block h-2 w-2 rounded-full border border-[#dafa9c]"></span>
+                  {isKo ? "가중치" : "Weight"}
+                </span>
+              </div>
+            </div>
+
+            <svg
+              id="cmp-radar-svg"
+              viewBox="0 0 360 250"
+              class="mt-1.5 block h-auto w-full"
+              role="img"
+              aria-label={isKo
+                ? "모델 A와 모델 B의 4축 우선순위 비교 레이더 차트"
+                : "4-axis priority comparison radar chart for Model A and Model B"}
+            >
+              <g aria-hidden="true">
+                {[25, 50, 75, 100].map((pct) => {
+                  const r = +((pct / 100) * 72).toFixed(1);
+                  const pts = `180,${(125 - r).toFixed(1)} ${(180 + r).toFixed(1)},125 180,${(125 + r).toFixed(1)} ${(180 - r).toFixed(1)},125`;
+                  return (
+                    <>
+                      <polygon
+                        points={pts}
+                        fill={pct === 100 ? "rgba(255,255,255,0.02)" : "none"}
+                        stroke={pct === 100 ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.10)"}
+                        stroke-width="1"
+                        stroke-dasharray={pct === 100 ? undefined : "2 2"}
+                      />
+                      <text
+                        x="184"
+                        y={(125 - r + 3).toFixed(1)}
+                        fill="#666666"
+                        font-family="DM Mono, ui-monospace, monospace"
+                        font-size="8.5"
+                      >
+                        {pct}
+                      </text>
+                    </>
+                  );
+                })}
+
+                {[
+                  { id: "value", tipX: 180, tipY: 53, initX: 180, initY: 89, lx: 180, ly: 19, wy: 33, anchor: "middle", lbl: isKo ? "가성비" : "Value" },
+                  { id: "performance", tipX: 252, tipY: 125, initX: 216, initY: 125, lx: 266, ly: 121, wy: 136, anchor: "start", lbl: isKo ? "핵심 성능" : "Performance" },
+                  { id: "practicality", tipX: 180, tipY: 197, initX: 180, initY: 161, lx: 180, ly: 222, wy: 237, anchor: "middle", lbl: isKo ? "실용·인증" : "Practicality" },
+                  { id: "portability", tipX: 108, tipY: 125, initX: 144, initY: 125, lx: 94, ly: 121, wy: 136, anchor: "end", lbl: isKo ? "경량·휴대" : "Portability" },
+                ].map((ax) => (
+                  <>
+                    <line
+                      id={`cmp-radar-spoke-${ax.id}`}
+                      class="cmp-radar-anim"
+                      x1="180"
+                      y1="125"
+                      x2={ax.tipX}
+                      y2={ax.tipY}
+                      stroke="#ffffff"
+                      stroke-opacity="0.45"
+                      stroke-width="1.5"
+                    />
+                    <circle
+                      id={`cmp-radar-ring-${ax.id}`}
+                      class="cmp-radar-anim"
+                      cx={ax.tipX}
+                      cy={ax.tipY}
+                      r="5.2"
+                      fill="#dafa9c"
+                      fill-opacity="0.15"
+                      stroke="#dafa9c"
+                      stroke-opacity="0.52"
+                      stroke-width="1.2"
+                    />
+                  </>
+                ))}
+
+                <polygon
+                  id="cmp-radar-poly-a"
+                  points="180,89 216,125 180,161 144,125"
+                  fill="rgba(56, 189, 248, 0.22)"
+                  stroke="#38bdf8"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+                <polygon
+                  id="cmp-radar-poly-b"
+                  points="180,89 216,125 180,161 144,125"
+                  fill="rgba(52, 211, 153, 0.22)"
+                  stroke="#34d399"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+
+                {[
+                  { id: "value", initX: 180, initY: 89, lx: 180, ly: 19, wy: 33, anchor: "middle", lbl: isKo ? "가성비" : "Value" },
+                  { id: "performance", initX: 216, initY: 125, lx: 266, ly: 121, wy: 136, anchor: "start", lbl: isKo ? "핵심 성능" : "Performance" },
+                  { id: "practicality", initX: 180, initY: 161, lx: 180, ly: 222, wy: 237, anchor: "middle", lbl: isKo ? "실용·인증" : "Practicality" },
+                  { id: "portability", initX: 144, initY: 125, lx: 94, ly: 121, wy: 136, anchor: "end", lbl: isKo ? "경량·휴대" : "Portability" },
+                ].map((ax) => (
+                  <>
+                    <circle
+                      id={`cmp-radar-halo-a-${ax.id}`}
+                      class="cmp-radar-anim"
+                      cx={ax.initX}
+                      cy={ax.initY}
+                      r="7.0"
+                      fill="#38bdf8"
+                      fill-opacity="0.21"
+                    />
+                    <circle
+                      id={`cmp-radar-dot-a-${ax.id}`}
+                      class="cmp-radar-anim"
+                      cx={ax.initX}
+                      cy={ax.initY}
+                      r="4.0"
+                      fill="#38bdf8"
+                      fill-opacity="0.78"
+                      stroke="#0f0f0f"
+                      stroke-width="1.2"
+                    />
+                    <circle
+                      id={`cmp-radar-halo-b-${ax.id}`}
+                      class="cmp-radar-anim"
+                      cx={ax.initX}
+                      cy={ax.initY}
+                      r="7.0"
+                      fill="#34d399"
+                      fill-opacity="0.21"
+                    />
+                    <circle
+                      id={`cmp-radar-dot-b-${ax.id}`}
+                      class="cmp-radar-anim"
+                      cx={ax.initX}
+                      cy={ax.initY}
+                      r="4.0"
+                      fill="#34d399"
+                      fill-opacity="0.78"
+                      stroke="#0f0f0f"
+                      stroke-width="1.2"
+                    />
+                    <text
+                      id={`cmp-radar-lbl-${ax.id}`}
+                      x={ax.lx}
+                      y={ax.ly}
+                      text-anchor={ax.anchor}
+                      fill="#d8d8d8"
+                      font-family="Instrument Sans, Noto Sans KR, sans-serif"
+                      font-size="11"
+                      font-weight="700"
+                    >
+                      {ax.lbl}
+                    </text>
+                    <text
+                      id={`cmp-radar-wt-${ax.id}`}
+                      x={ax.lx}
+                      y={ax.wy}
+                      text-anchor={ax.anchor}
+                      fill="#dafa9c"
+                      fill-opacity="0.74"
+                      font-family="DM Mono, ui-monospace, monospace"
+                      font-size="10.5"
+                      font-weight="700"
+                    >
+                      25%
+                    </text>
+                  </>
+                ))}
+              </g>
+            </svg>
           </div>
         </div>
 
@@ -1846,6 +2029,170 @@ const jsonLd = [
     const winnerTag = document.getElementById("cmp-winner-tag");
     const winnerName = document.getElementById("cmp-winner-name");
     const winnerMargin = document.getElementById("cmp-winner-margin");
+    const radarSvgEl = document.getElementById("cmp-radar-svg");
+    const radarPolyA = document.getElementById("cmp-radar-poly-a");
+    const radarPolyB = document.getElementById("cmp-radar-poly-b");
+
+    const RADAR_CX = 180;
+    const RADAR_CY = 125;
+    const RADAR_R = 72;
+    const RADAR_AXES = [
+      { id: "value", dx: 0, dy: -1 },
+      { id: "performance", dx: 1, dy: 0 },
+      { id: "practicality", dx: 0, dy: 1 },
+      { id: "portability", dx: -1, dy: 0 },
+    ] as const;
+
+    const clamp100 = (n: number): number =>
+      Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 50;
+
+    function compactRadarLabel(id: string, rawLabel: string): string {
+      const base = String(rawLabel || "").split("(")[0].trim();
+      if (isKo) {
+        if (/TCO|총소유/i.test(rawLabel)) return "3년 TCO";
+        if (/가성비/.test(rawLabel)) return "가성비";
+        if (/순도/.test(rawLabel)) return "순도·밀도";
+        if (/정숙/.test(rawLabel)) return "정숙·크기";
+        if (/경량|휴대/.test(rawLabel)) return "경량·휴대";
+        if (/보급|배합/.test(rawLabel)) return "보급·배합";
+        if (/정밀/.test(rawLabel)) return "정밀·성능";
+        if (/출력|연산|성능/.test(rawLabel)) return "핵심 성능";
+        if (/24\/7|220V/.test(rawLabel)) return "24/7·220V";
+        if (/안티도핑|클린/.test(rawLabel)) return "인증·클린";
+        if (/호환|생태계/.test(rawLabel)) return "호환·확장";
+        if (/기내|실용/.test(rawLabel)) return "실용·인증";
+        return base.length <= 8 ? base : base.slice(0, 8);
+      }
+      if (/TCO/i.test(rawLabel)) return "3-Yr TCO";
+      if (/Value/i.test(rawLabel)) return "Value";
+      if (/Purity/i.test(rawLabel)) return "Purity";
+      if (/Noise|Footprint/i.test(rawLabel)) return "Noise/Size";
+      if (/Portability/i.test(rawLabel)) return "Portability";
+      if (/Weight/i.test(rawLabel)) return "Weight";
+      if (/Fueling|Formulation/i.test(rawLabel)) return "Formulation";
+      if (/Precision/i.test(rawLabel)) return "Precision";
+      if (/Performance|Compute/i.test(rawLabel)) return "Performance";
+      if (/24\/7|220V/i.test(rawLabel)) return "24/7 & 220V";
+      if (/Clean Label/i.test(rawLabel)) return "Certs";
+      if (/Compat/i.test(rawLabel)) return "Compat.";
+      if (/Practicality|Flight/i.test(rawLabel)) return "Practicality";
+      return base.length <= 12 ? base : id.charAt(0).toUpperCase() + id.slice(1);
+    }
+
+    function updateRadar(itemA: SkuData, itemB: SkuData, weights: Record<string, number>, sumW: number) {
+      if (!radarSvgEl) return;
+      const dims = getDimensionsForVertical(activeVertical);
+      const ptsA: string[] = [];
+      const ptsB: string[] = [];
+      const ariaParts: string[] = [];
+      let allSame = true;
+
+      RADAR_AXES.forEach((ax) => {
+        const sA = clamp100(currentScoresA[ax.id] ?? 50);
+        const sB = clamp100(currentScoresB[ax.id] ?? 50);
+        if (Math.abs(sA - sB) > 0.5) allSame = false;
+
+        const rawW = Number.isFinite(weights[ax.id]) ? Math.max(0, weights[ax.id]) : 0;
+        const wFrac = sumW > 0 ? rawW / sumW : 0.25;
+        const pct = sumW > 0 ? Math.round(wFrac * 100) : 25;
+        const emph = Math.max(0, Math.min(1, wFrac * 2));
+        const isZeroWeight = sumW > 0 && rawW === 0;
+
+        const rA = (sA / 100) * RADAR_R;
+        const rB = (sB / 100) * RADAR_R;
+        const xA = (RADAR_CX + ax.dx * rA).toFixed(1);
+        const yA = (RADAR_CY + ax.dy * rA).toFixed(1);
+        const xB = (RADAR_CX + ax.dx * rB).toFixed(1);
+        const yB = (RADAR_CY + ax.dy * rB).toFixed(1);
+        ptsA.push(`${xA},${yA}`);
+        ptsB.push(`${xB},${yB}`);
+
+        const spoke = document.getElementById(`cmp-radar-spoke-${ax.id}`);
+        if (spoke) {
+          spoke.setAttribute("stroke", wFrac >= 0.3 ? "#dafa9c" : "#ffffff");
+          spoke.setAttribute("stroke-opacity", (isZeroWeight ? 0.08 : 0.14 + emph * 0.62).toFixed(2));
+          spoke.setAttribute("stroke-width", (isZeroWeight ? 0.7 : 0.8 + emph * 1.4).toFixed(2));
+        }
+
+        const ring = document.getElementById(`cmp-radar-ring-${ax.id}`);
+        if (ring) {
+          ring.setAttribute("r", (isZeroWeight ? 1.8 : 2.5 + emph * 5.5).toFixed(1));
+          ring.setAttribute("stroke-opacity", (isZeroWeight ? 0.10 : 0.14 + emph * 0.76).toFixed(2));
+          ring.setAttribute("fill-opacity", (isZeroWeight ? 0.02 : 0.04 + emph * 0.22).toFixed(2));
+        }
+
+        const haloA = document.getElementById(`cmp-radar-halo-a-${ax.id}`);
+        const dotA = document.getElementById(`cmp-radar-dot-a-${ax.id}`);
+        const haloB = document.getElementById(`cmp-radar-halo-b-${ax.id}`);
+        const dotB = document.getElementById(`cmp-radar-dot-b-${ax.id}`);
+        const haloR = (isZeroWeight ? 3.2 : 4.5 + emph * 5.0).toFixed(1);
+        const haloOp = (isZeroWeight ? 0.05 : 0.08 + emph * 0.26).toFixed(2);
+        const dotR = (isZeroWeight ? 2.2 : 2.6 + emph * 2.8).toFixed(1);
+        const dotOp = (isZeroWeight ? 0.40 : 0.55 + emph * 0.45).toFixed(2);
+
+        if (haloA) {
+          haloA.setAttribute("cx", xA);
+          haloA.setAttribute("cy", yA);
+          haloA.setAttribute("r", haloR);
+          haloA.setAttribute("fill-opacity", haloOp);
+        }
+        if (dotA) {
+          dotA.setAttribute("cx", xA);
+          dotA.setAttribute("cy", yA);
+          dotA.setAttribute("r", dotR);
+          dotA.setAttribute("fill-opacity", dotOp);
+        }
+        if (haloB) {
+          haloB.setAttribute("cx", xB);
+          haloB.setAttribute("cy", yB);
+          haloB.setAttribute("r", haloR);
+          haloB.setAttribute("fill-opacity", haloOp);
+        }
+        if (dotB) {
+          dotB.setAttribute("cx", xB);
+          dotB.setAttribute("cy", yB);
+          dotB.setAttribute("r", dotR);
+          dotB.setAttribute("fill-opacity", dotOp);
+        }
+
+        const dimMeta = dims.find((d) => d.id === ax.id);
+        const shortLbl = compactRadarLabel(ax.id, dimMeta?.label ?? ax.id);
+        const lbl = document.getElementById(`cmp-radar-lbl-${ax.id}`);
+        if (lbl) {
+          lbl.textContent = shortLbl;
+          lbl.setAttribute("fill", isZeroWeight ? "#737373" : wFrac >= 0.3 ? "#ffffff" : "#d8d8d8");
+        }
+        const wt = document.getElementById(`cmp-radar-wt-${ax.id}`);
+        if (wt) {
+          wt.textContent = `${pct}%`;
+          wt.setAttribute("fill", isZeroWeight ? "#666666" : "#dafa9c");
+          wt.setAttribute("fill-opacity", (isZeroWeight ? 0.55 : 0.48 + emph * 0.52).toFixed(2));
+        }
+
+        ariaParts.push(
+          isKo
+            ? `${shortLbl} 가중치 ${pct}% A ${sA} B ${sB}`
+            : `${shortLbl} weight ${pct}% A ${sA} B ${sB}`
+        );
+      });
+
+      if (radarPolyA) radarPolyA.setAttribute("points", ptsA.join(" "));
+      if (radarPolyB) {
+        radarPolyB.setAttribute("points", ptsB.join(" "));
+        if (allSame) {
+          radarPolyB.setAttribute("stroke-dasharray", "5 3");
+        } else {
+          radarPolyB.removeAttribute("stroke-dasharray");
+        }
+      }
+
+      radarSvgEl.setAttribute(
+        "aria-label",
+        isKo
+          ? `4축 우선순위 비교 레이더 차트: 모델 A ${itemA.name} 대 모델 B ${itemB.name} (${ariaParts.join(", ")})`
+          : `4-axis priority comparison radar chart: Model A ${itemA.name} vs Model B ${itemB.name} (${ariaParts.join(", ")})`
+      );
+    }
 
     const thA = document.getElementById("cmp-th-a");
     const thB = document.getElementById("cmp-th-b");
@@ -2151,6 +2498,8 @@ const jsonLd = [
         }
       }
 
+      updateRadar(itemA, itemB, weights, sumW);
+
       // Check matching preset
       const presets = getPresets(activeVertical);
       let matched = "";
@@ -2449,3 +2798,19 @@ const jsonLd = [
     window.addEventListener("hashchange", () => loadFromHash(true));
   })();
 </script>
+
+<style>
+  .cmp-radar-anim {
+    transition:
+      r 140ms ease-out,
+      stroke-width 140ms ease-out,
+      stroke-opacity 140ms ease-out,
+      fill-opacity 140ms ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cmp-radar-anim {
+      transition: none;
+    }
+  }
+</style>

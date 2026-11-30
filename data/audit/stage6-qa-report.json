@@ -1,15 +1,15 @@
 {
-  "generated_at": "2026-11-26T09:37:25.523Z",
+  "generated_at": "2026-11-30T02:53:44.891Z",
   "overall_passed": true,
   "dist_dir": "web/dist",
   "site_url": "https://specmatrix.io",
   "stats": {
-    "total_files": 356,
+    "total_files": 357,
     "max_total_files": 20000,
     "html_files": 258,
     "min_core_pages": 200,
     "localized_html_files": 256,
-    "internal_links_checked": 11558,
+    "internal_links_checked": 11962,
     "affiliate_links_checked": 704,
     "jsonld_blocks_checked": 660,
     "sitemap_files_validated": 9,
@@ -17,7 +17,7 @@
     "error_fallback_pages": 1,
     "social_meta_pages_checked": 256,
     "og_images_validated": 5,
-    "search_index_entries": 152
+    "search_index_entries": 153
   },
   "failures": []
 }

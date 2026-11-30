@@ -22,6 +22,87 @@ const initScoreB = Math.round(
   diff.dimensions.reduce((acc, d) => acc + diff.scoresB[d.id] * d.defaultWeight, 0) / initTotalW
 );
 
+const RADAR_CX = 180;
+const RADAR_CY = 125;
+const RADAR_R = 72;
+const RADAR_RINGS = [25, 50, 75, 100] as const;
+
+const RADAR_AXES = [
+  { id: "value", dx: 0, dy: -1, lx: 180, ly: 19, wy: 33, anchor: "middle" as const },
+  { id: "performance", dx: 1, dy: 0, lx: 266, ly: 121, wy: 136, anchor: "start" as const },
+  { id: "practicality", dx: 0, dy: 1, lx: 180, ly: 222, wy: 237, anchor: "middle" as const },
+  { id: "portability", dx: -1, dy: 0, lx: 94, ly: 121, wy: 136, anchor: "end" as const },
+] as const;
+
+function compactRadarLabel(id: string, rawLabel: string, ko: boolean): string {
+  const base = String(rawLabel || "").split("(")[0].trim();
+  if (ko) {
+    if (/TCO|총소유/i.test(rawLabel)) return "3년 TCO";
+    if (/가성비/.test(rawLabel)) return "가성비";
+    if (/순도/.test(rawLabel)) return "순도·밀도";
+    if (/정숙/.test(rawLabel)) return "정숙·크기";
+    if (/경량|휴대/.test(rawLabel)) return "경량·휴대";
+    if (/보급|배합/.test(rawLabel)) return "보급·배합";
+    if (/정밀/.test(rawLabel)) return "정밀·성능";
+    if (/출력|연산|성능/.test(rawLabel)) return "핵심 성능";
+    if (/24\/7|220V/.test(rawLabel)) return "24/7·220V";
+    if (/안티도핑|클린/.test(rawLabel)) return "인증·클린";
+    if (/호환|생태계/.test(rawLabel)) return "호환·확장";
+    if (/기내|실용/.test(rawLabel)) return "실용·인증";
+    return base.length <= 8 ? base : base.slice(0, 8);
+  }
+  if (/TCO/i.test(rawLabel)) return "3-Yr TCO";
+  if (/Value/i.test(rawLabel)) return "Value";
+  if (/Purity/i.test(rawLabel)) return "Purity";
+  if (/Noise|Footprint/i.test(rawLabel)) return "Noise/Size";
+  if (/Portability/i.test(rawLabel)) return "Portability";
+  if (/Weight/i.test(rawLabel)) return "Weight";
+  if (/Fueling|Formulation/i.test(rawLabel)) return "Formulation";
+  if (/Precision/i.test(rawLabel)) return "Precision";
+  if (/Performance|Compute/i.test(rawLabel)) return "Performance";
+  if (/24\/7|220V/i.test(rawLabel)) return "24/7 & 220V";
+  if (/Clean Label/i.test(rawLabel)) return "Certs";
+  if (/Compat/i.test(rawLabel)) return "Compat.";
+  if (/Practicality|Flight/i.test(rawLabel)) return "Practicality";
+  return base.length <= 12 ? base : id.charAt(0).toUpperCase() + id.slice(1);
+}
+
+const clamp100 = (n: number): number =>
+  Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 50;
+
+const initRadarAxes = RADAR_AXES.map((ax) => {
+  const dim = diff.dimensions.find((d) => d.id === ax.id);
+  const wVal = dim && Number.isFinite(dim.defaultWeight) ? dim.defaultWeight : 25;
+  const wFrac = initTotalW > 0 ? wVal / initTotalW : 0.25;
+  const pct = Math.round(wFrac * 100);
+  const emph = Math.max(0, Math.min(1, wFrac * 2));
+  const sA = clamp100(diff.scoresA[ax.id]);
+  const sB = clamp100(diff.scoresB[ax.id]);
+  const rA = (sA / 100) * RADAR_R;
+  const rB = (sB / 100) * RADAR_R;
+  return {
+    ...ax,
+    shortLabel: compactRadarLabel(ax.id, dim?.label ?? ax.id, isKo),
+    pct,
+    wFrac,
+    emph,
+    sA,
+    sB,
+    tipX: +(RADAR_CX + ax.dx * RADAR_R).toFixed(1),
+    tipY: +(RADAR_CY + ax.dy * RADAR_R).toFixed(1),
+    xA: +(RADAR_CX + ax.dx * rA).toFixed(1),
+    yA: +(RADAR_CY + ax.dy * rA).toFixed(1),
+    xB: +(RADAR_CX + ax.dx * rB).toFixed(1),
+    yB: +(RADAR_CY + ax.dy * rB).toFixed(1),
+  };
+});
+
+const initPolyA = initRadarAxes.map((a) => `${a.xA},${a.yA}`).join(" ");
+const initPolyB = initRadarAxes.map((a) => `${a.xB},${a.yB}`).join(" ");
+const initRadarAria = isKo
+  ? `4축 우선순위 비교 레이더 차트: 모델 A ${nameA} 대 모델 B ${nameB} (${initRadarAxes.map((a) => `${a.shortLabel} 가중치 ${a.pct}% A ${a.sA} B ${a.sB}`).join(", ")})`
+  : `4-axis priority comparison radar chart: Model A ${nameA} vs Model B ${nameB} (${initRadarAxes.map((a) => `${a.shortLabel} weight ${a.pct}% A ${a.sA} B ${a.sB}`).join(", ")})`;
+
 const payload = {
   locale,
   nameA,
@@ -159,7 +240,7 @@ const payload = {
             </div>
           </div>
 
-          <div class="mt-5 space-y-4">
+          <div class="mt-4 space-y-3">
             <div>
               <div class="flex items-center justify-between text-xs font-semibold">
                 <span class="truncate pr-2 text-[#d8d8d8]">A · {nameA}</span>
@@ -191,6 +272,183 @@ const payload = {
                 ></div>
               </div>
             </div>
+          </div>
+
+          <!-- 4-Axis Priority Radar SVG Chart -->
+          <div class="mt-4 rounded-md border border-white/10 bg-[#0f0f0f] p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-mono text-[10px] font-bold uppercase tracking-wider text-[#9a9a9a]">
+                {isKo ? "4축 우선순위 비교 레이더" : "4-AXIS PRIORITY RADAR"}
+              </span>
+              <div class="flex items-center gap-2.5 font-mono text-[10px] text-[#9a9a9a]">
+                <span class="inline-flex items-center gap-1 text-[#93c5fd]">
+                  <span class="inline-block h-2 w-2 rounded-full bg-[#38bdf8]"></span>A
+                </span>
+                <span class="inline-flex items-center gap-1 text-[#7ee8b7]">
+                  <span class="inline-block h-2 w-2 rounded-full bg-[#34d399]"></span>B
+                </span>
+                <span class="inline-flex items-center gap-1 text-[#dafa9c]">
+                  <span class="inline-block h-2 w-2 rounded-full border border-[#dafa9c]"></span>
+                  {isKo ? "가중치" : "Weight"}
+                </span>
+              </div>
+            </div>
+
+            <svg
+              id="vs-radar-svg"
+              viewBox="0 0 360 250"
+              class="mt-1.5 block h-auto w-full"
+              role="img"
+              aria-label={initRadarAria}
+            >
+              <g aria-hidden="true">
+                {RADAR_RINGS.map((pct) => {
+                  const r = +((pct / 100) * RADAR_R).toFixed(1);
+                  const pts = `${RADAR_CX},${(RADAR_CY - r).toFixed(1)} ${(RADAR_CX + r).toFixed(1)},${RADAR_CY} ${RADAR_CX},${(RADAR_CY + r).toFixed(1)} ${(RADAR_CX - r).toFixed(1)},${RADAR_CY}`;
+                  return (
+                    <>
+                      <polygon
+                        points={pts}
+                        fill={pct === 100 ? "rgba(255,255,255,0.02)" : "none"}
+                        stroke={pct === 100 ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.10)"}
+                        stroke-width="1"
+                        stroke-dasharray={pct === 100 ? undefined : "2 2"}
+                      />
+                      <text
+                        x={RADAR_CX + 4}
+                        y={(RADAR_CY - r + 3).toFixed(1)}
+                        fill="#666666"
+                        font-family="DM Mono, ui-monospace, monospace"
+                        font-size="8.5"
+                      >
+                        {pct}
+                      </text>
+                    </>
+                  );
+                })}
+
+                {initRadarAxes.map((ax) => (
+                  <line
+                    id={`vs-radar-spoke-${ax.id}`}
+                    class="vs-radar-anim"
+                    x1={RADAR_CX}
+                    y1={RADAR_CY}
+                    x2={ax.tipX}
+                    y2={ax.tipY}
+                    stroke={ax.wFrac >= 0.3 ? "#dafa9c" : "#ffffff"}
+                    stroke-opacity={(0.14 + ax.emph * 0.62).toFixed(2)}
+                    stroke-width={(0.8 + ax.emph * 1.4).toFixed(2)}
+                  />
+                ))}
+
+                {initRadarAxes.map((ax) => (
+                  <circle
+                    id={`vs-radar-ring-${ax.id}`}
+                    class="vs-radar-anim"
+                    cx={ax.tipX}
+                    cy={ax.tipY}
+                    r={(2.5 + ax.emph * 5.5).toFixed(1)}
+                    fill="#dafa9c"
+                    fill-opacity={(0.04 + ax.emph * 0.22).toFixed(2)}
+                    stroke="#dafa9c"
+                    stroke-opacity={(0.14 + ax.emph * 0.76).toFixed(2)}
+                    stroke-width="1.2"
+                  />
+                ))}
+
+                <polygon
+                  id="vs-radar-poly-a"
+                  points={initPolyA}
+                  fill="rgba(56, 189, 248, 0.22)"
+                  stroke="#38bdf8"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+                <polygon
+                  id="vs-radar-poly-b"
+                  points={initPolyB}
+                  fill="rgba(52, 211, 153, 0.22)"
+                  stroke="#34d399"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+
+                {initRadarAxes.map((ax) => (
+                  <>
+                    <circle
+                      id={`vs-radar-halo-a-${ax.id}`}
+                      class="vs-radar-anim"
+                      cx={ax.xA}
+                      cy={ax.yA}
+                      r={(4.5 + ax.emph * 5).toFixed(1)}
+                      fill="#38bdf8"
+                      fill-opacity={(0.08 + ax.emph * 0.26).toFixed(2)}
+                    />
+                    <circle
+                      id={`vs-radar-dot-a-${ax.id}`}
+                      class="vs-radar-anim"
+                      cx={ax.xA}
+                      cy={ax.yA}
+                      r={(2.6 + ax.emph * 2.8).toFixed(1)}
+                      fill="#38bdf8"
+                      fill-opacity={(0.55 + ax.emph * 0.45).toFixed(2)}
+                      stroke="#0f0f0f"
+                      stroke-width="1.2"
+                    />
+                    <circle
+                      id={`vs-radar-halo-b-${ax.id}`}
+                      class="vs-radar-anim"
+                      cx={ax.xB}
+                      cy={ax.yB}
+                      r={(4.5 + ax.emph * 5).toFixed(1)}
+                      fill="#34d399"
+                      fill-opacity={(0.08 + ax.emph * 0.26).toFixed(2)}
+                    />
+                    <circle
+                      id={`vs-radar-dot-b-${ax.id}`}
+                      class="vs-radar-anim"
+                      cx={ax.xB}
+                      cy={ax.yB}
+                      r={(2.6 + ax.emph * 2.8).toFixed(1)}
+                      fill="#34d399"
+                      fill-opacity={(0.55 + ax.emph * 0.45).toFixed(2)}
+                      stroke="#0f0f0f"
+                      stroke-width="1.2"
+                    />
+                  </>
+                ))}
+
+                {initRadarAxes.map((ax) => (
+                  <>
+                    <text
+                      id={`vs-radar-lbl-${ax.id}`}
+                      x={ax.lx}
+                      y={ax.ly}
+                      text-anchor={ax.anchor}
+                      fill={ax.wFrac >= 0.3 ? "#ffffff" : "#d8d8d8"}
+                      font-family="Instrument Sans, Noto Sans KR, sans-serif"
+                      font-size="11"
+                      font-weight="700"
+                    >
+                      {ax.shortLabel}
+                    </text>
+                    <text
+                      id={`vs-radar-wt-${ax.id}`}
+                      x={ax.lx}
+                      y={ax.wy}
+                      text-anchor={ax.anchor}
+                      fill="#dafa9c"
+                      fill-opacity={(0.48 + ax.emph * 0.52).toFixed(2)}
+                      font-family="DM Mono, ui-monospace, monospace"
+                      font-size="10.5"
+                      font-weight="700"
+                    >
+                      {ax.pct}%
+                    </text>
+                  </>
+                ))}
+              </g>
+            </svg>
           </div>
         </div>
 
@@ -338,6 +596,134 @@ const payload = {
     const nameEl = document.getElementById("vs-winner-name");
     const marginEl = document.getElementById("vs-winner-margin");
     const copyBtn = document.getElementById("vs-copy-verdict") as HTMLButtonElement | null;
+    const radarSvgEl = document.getElementById("vs-radar-svg");
+    const radarPolyA = document.getElementById("vs-radar-poly-a");
+    const radarPolyB = document.getElementById("vs-radar-poly-b");
+
+    const RADAR_CX = 180;
+    const RADAR_CY = 125;
+    const RADAR_R = 72;
+    const RADAR_AXES = [
+      { id: "value", dx: 0, dy: -1 },
+      { id: "performance", dx: 1, dy: 0 },
+      { id: "practicality", dx: 0, dy: 1 },
+      { id: "portability", dx: -1, dy: 0 },
+    ] as const;
+
+    const clamp100 = (n: number): number =>
+      Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 50;
+
+    function updateRadar(weights: Record<string, number>, sumW: number) {
+      if (!radarSvgEl) return;
+      const ptsA: string[] = [];
+      const ptsB: string[] = [];
+      const ariaParts: string[] = [];
+      let allSame = true;
+
+      RADAR_AXES.forEach((ax) => {
+        const sA = clamp100(cfg.scoresA[ax.id]);
+        const sB = clamp100(cfg.scoresB[ax.id]);
+        if (Math.abs(sA - sB) > 0.5) allSame = false;
+
+        const rawW = Number.isFinite(weights[ax.id]) ? Math.max(0, weights[ax.id]) : 0;
+        const wFrac = sumW > 0 ? rawW / sumW : 0.25;
+        const pct = sumW > 0 ? Math.round(wFrac * 100) : 25;
+        const emph = Math.max(0, Math.min(1, wFrac * 2));
+        const isZeroWeight = sumW > 0 && rawW === 0;
+
+        const rA = (sA / 100) * RADAR_R;
+        const rB = (sB / 100) * RADAR_R;
+        const xA = (RADAR_CX + ax.dx * rA).toFixed(1);
+        const yA = (RADAR_CY + ax.dy * rA).toFixed(1);
+        const xB = (RADAR_CX + ax.dx * rB).toFixed(1);
+        const yB = (RADAR_CY + ax.dy * rB).toFixed(1);
+        ptsA.push(`${xA},${yA}`);
+        ptsB.push(`${xB},${yB}`);
+
+        const spoke = document.getElementById(`vs-radar-spoke-${ax.id}`);
+        if (spoke) {
+          spoke.setAttribute("stroke", wFrac >= 0.3 ? "#dafa9c" : "#ffffff");
+          spoke.setAttribute("stroke-opacity", (isZeroWeight ? 0.08 : 0.14 + emph * 0.62).toFixed(2));
+          spoke.setAttribute("stroke-width", (isZeroWeight ? 0.7 : 0.8 + emph * 1.4).toFixed(2));
+        }
+
+        const ring = document.getElementById(`vs-radar-ring-${ax.id}`);
+        if (ring) {
+          ring.setAttribute("r", (isZeroWeight ? 1.8 : 2.5 + emph * 5.5).toFixed(1));
+          ring.setAttribute("stroke-opacity", (isZeroWeight ? 0.10 : 0.14 + emph * 0.76).toFixed(2));
+          ring.setAttribute("fill-opacity", (isZeroWeight ? 0.02 : 0.04 + emph * 0.22).toFixed(2));
+        }
+
+        const haloA = document.getElementById(`vs-radar-halo-a-${ax.id}`);
+        const dotA = document.getElementById(`vs-radar-dot-a-${ax.id}`);
+        const haloB = document.getElementById(`vs-radar-halo-b-${ax.id}`);
+        const dotB = document.getElementById(`vs-radar-dot-b-${ax.id}`);
+        const haloR = (isZeroWeight ? 3.2 : 4.5 + emph * 5.0).toFixed(1);
+        const haloOp = (isZeroWeight ? 0.05 : 0.08 + emph * 0.26).toFixed(2);
+        const dotR = (isZeroWeight ? 2.2 : 2.6 + emph * 2.8).toFixed(1);
+        const dotOp = (isZeroWeight ? 0.40 : 0.55 + emph * 0.45).toFixed(2);
+
+        if (haloA) {
+          haloA.setAttribute("cx", xA);
+          haloA.setAttribute("cy", yA);
+          haloA.setAttribute("r", haloR);
+          haloA.setAttribute("fill-opacity", haloOp);
+        }
+        if (dotA) {
+          dotA.setAttribute("cx", xA);
+          dotA.setAttribute("cy", yA);
+          dotA.setAttribute("r", dotR);
+          dotA.setAttribute("fill-opacity", dotOp);
+        }
+        if (haloB) {
+          haloB.setAttribute("cx", xB);
+          haloB.setAttribute("cy", yB);
+          haloB.setAttribute("r", haloR);
+          haloB.setAttribute("fill-opacity", haloOp);
+        }
+        if (dotB) {
+          dotB.setAttribute("cx", xB);
+          dotB.setAttribute("cy", yB);
+          dotB.setAttribute("r", dotR);
+          dotB.setAttribute("fill-opacity", dotOp);
+        }
+
+        const lbl = document.getElementById(`vs-radar-lbl-${ax.id}`);
+        if (lbl) {
+          lbl.setAttribute("fill", isZeroWeight ? "#737373" : wFrac >= 0.3 ? "#ffffff" : "#d8d8d8");
+        }
+        const wt = document.getElementById(`vs-radar-wt-${ax.id}`);
+        if (wt) {
+          wt.textContent = `${pct}%`;
+          wt.setAttribute("fill", isZeroWeight ? "#666666" : "#dafa9c");
+          wt.setAttribute("fill-opacity", (isZeroWeight ? 0.55 : 0.48 + emph * 0.52).toFixed(2));
+        }
+
+        const labelText = lbl?.textContent?.trim() || ax.id;
+        ariaParts.push(
+          isKo
+            ? `${labelText} 가중치 ${pct}% A ${sA} B ${sB}`
+            : `${labelText} weight ${pct}% A ${sA} B ${sB}`
+        );
+      });
+
+      if (radarPolyA) radarPolyA.setAttribute("points", ptsA.join(" "));
+      if (radarPolyB) {
+        radarPolyB.setAttribute("points", ptsB.join(" "));
+        if (allSame) {
+          radarPolyB.setAttribute("stroke-dasharray", "5 3");
+        } else {
+          radarPolyB.removeAttribute("stroke-dasharray");
+        }
+      }
+
+      radarSvgEl.setAttribute(
+        "aria-label",
+        isKo
+          ? `4축 우선순위 비교 레이더 차트: 모델 A ${cfg.nameA} 대 모델 B ${cfg.nameB} (${ariaParts.join(", ")})`
+          : `4-axis priority comparison radar chart: Model A ${cfg.nameA} vs Model B ${cfg.nameB} (${ariaParts.join(", ")})`
+      );
+    }
 
     const ACTIVE_PRESET_CLS =
       "vs-preset-btn rounded border border-[#dafa9c] bg-[#dafa9c] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#0f0f0f] transition-colors";
@@ -472,6 +858,7 @@ const payload = {
         }
       }
 
+      updateRadar(weights, sumW);
       syncPresetHighlight(detectMatchingPreset(weights));
     }
 
@@ -538,3 +925,19 @@ const payload = {
     update();
   })();
 </script>
+
+<style>
+  .vs-radar-anim {
+    transition:
+      r 140ms ease-out,
+      stroke-width 140ms ease-out,
+      stroke-opacity 140ms ease-out,
+      fill-opacity 140ms ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .vs-radar-anim {
+      transition: none;
+    }
+  }
+</style>

@@ -444,6 +444,50 @@ const jsonLd = [
             </div>
           </div>
 
+          <!-- Live ISO/ETRTO Pressure Safety Gauge SVG -->
+          <div id="tpg-svg-gauge-card" class="rounded-lg border border-white/10 bg-[#111111] p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                {isKo ? "ISO/ETRTO 공기압 안전 게이지 (3.0–7.5 bar)" : "ISO/ETRTO PRESSURE SAFETY GAUGE (3.0–7.5 BAR)"}
+              </span>
+              <span
+                id="tpg-svg-mode-pill"
+                class="rounded border border-white/15 bg-[#161616] px-2 py-0.5 font-mono text-[10px] font-bold text-neutral-300"
+              >
+                {isKo ? "훅드 · 5.0 bar 기준선" : "HOOKED · 5.0 BAR REF"}
+              </span>
+            </div>
+
+            <div class="mt-2 w-full overflow-hidden">
+              <svg
+                id="tpg-pressure-svg"
+                viewBox="0 0 460 180"
+                class="block h-auto w-full"
+                role="img"
+                aria-label={isKo
+                  ? "3.0에서 7.5 bar 범위의 ISO/ETRTO 공기압 안전 게이지"
+                  : "ISO/ETRTO pressure safety gauge from 3.0 to 7.5 bar"}
+              >
+                <rect x="24" y="68" width="412" height="22" rx="5" fill="#161616" stroke="rgba(255,255,255,0.18)" stroke-width="1" />
+              </svg>
+            </div>
+
+            <div class="mt-2.5 grid grid-cols-3 gap-1.5 border-t border-white/10 pt-2.5 font-mono text-[10px]">
+              <div class="rounded border border-sky-700/40 bg-[#0f1f30]/70 px-2 py-1">
+                <div class="text-sky-300">{isKo ? "앞 권장" : "FRONT"}</div>
+                <div id="tpg-svg-read-front" class="kpi-value font-bold text-white">4.25 / 61.7</div>
+              </div>
+              <div class="rounded border border-emerald-700/40 bg-[#0d261a]/70 px-2 py-1">
+                <div class="text-emerald-300">{isKo ? "뒤 권장" : "REAR"}</div>
+                <div id="tpg-svg-read-rear" class="kpi-value font-bold text-white">5.00 / 72.5</div>
+              </div>
+              <div id="tpg-svg-read-pump-box" class="rounded border border-[#dafa9c]/40 bg-[#1b2410]/70 px-2 py-1">
+                <div id="tpg-svg-read-pump-lbl" class="text-[#dafa9c]">{isKo ? "내 펌프" : "PUMP"}</div>
+                <div id="tpg-svg-read-pump" class="kpi-value font-bold text-white">4.80 / 69.6</div>
+              </div>
+            </div>
+          </div>
+
           <!-- User Target Pump Check Card -->
           <div id="tpg-gauge-card" class="rounded-lg border border-white/10 bg-[#111111] p-4 text-xs">
             <div class="flex items-center justify-between gap-2">
@@ -649,6 +693,21 @@ const jsonLd = [
     const gaugeCard = document.getElementById("tpg-gauge-card");
     const gaugeBadge = document.getElementById("tpg-gauge-badge");
     const gaugeMsg = document.getElementById("tpg-gauge-msg");
+    const pressureSvgEl = document.getElementById("tpg-pressure-svg");
+    const svgModePillEl = document.getElementById("tpg-svg-mode-pill");
+    const svgReadFrontEl = document.getElementById("tpg-svg-read-front");
+    const svgReadRearEl = document.getElementById("tpg-svg-read-rear");
+    const svgReadPumpEl = document.getElementById("tpg-svg-read-pump");
+    const svgReadPumpBoxEl = document.getElementById("tpg-svg-read-pump-box");
+    const svgReadPumpLblEl = document.getElementById("tpg-svg-read-pump-lbl");
+
+    const esc = (s: unknown): string =>
+      String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
 
     let tireWidthMm = 28;
     let internalRimMm = 21;
@@ -658,6 +717,263 @@ const jsonLd = [
     const BAR_TO_PSI = 14.5038;
     const HOOKLESS_MAX_BAR = 5.0;
     const HOOKLESS_MAX_PSI = 72.5;
+
+    function renderPressureGaugeSvg(params: {
+      safeFrontBar: number;
+      safeFrontPsi: number;
+      safeRearBar: number;
+      safeRearPsi: number;
+      userTargetBar: number;
+      userTargetPsi: number;
+      isHookless: boolean;
+      userOverHookless: boolean;
+      frontClamped: boolean;
+      rearClamped: boolean;
+    }) {
+      if (!pressureSvgEl) return;
+
+      const safeF = Number.isFinite(params.safeFrontBar) ? params.safeFrontBar : 4.25;
+      const safeFPsi = Number.isFinite(params.safeFrontPsi) ? params.safeFrontPsi : safeF * BAR_TO_PSI;
+      const safeR = Number.isFinite(params.safeRearBar) ? params.safeRearBar : 5.0;
+      const safeRPsi = Number.isFinite(params.safeRearPsi) ? params.safeRearPsi : safeR * BAR_TO_PSI;
+      const userB = Number.isFinite(params.userTargetBar) ? params.userTargetBar : 4.8;
+      const userPsi = Number.isFinite(params.userTargetPsi) ? params.userTargetPsi : userB * BAR_TO_PSI;
+
+      const MIN_BAR = 3.0;
+      const MAX_BAR = 7.5;
+      const SPAN = MAX_BAR - MIN_BAR;
+      const PAD_L = 24;
+      const TRACK_W = 412;
+      const TRACK_R = PAD_L + TRACK_W;
+      const TRACK_Y = 68;
+      const TRACK_H = 22;
+      const TRACK_BOT = TRACK_Y + TRACK_H;
+
+      const barToX = (bar: number): number => {
+        const clamped = Math.max(MIN_BAR, Math.min(MAX_BAR, Number.isFinite(bar) ? bar : MIN_BAR));
+        return PAD_L + ((clamped - MIN_BAR) / SPAN) * TRACK_W;
+      };
+      const f1 = (n: number): string => (Number.isFinite(n) ? n.toFixed(1) : "0.0");
+
+      const x50 = barToX(5.0);
+      const x45 = barToX(4.5);
+      const x60 = barToX(6.0);
+      const x65 = barToX(6.5);
+      const xF = barToX(safeF);
+      const xR = barToX(safeR);
+      const xU = barToX(userB);
+
+      // Update mode pill & compact HTML readout strip
+      if (svgModePillEl) {
+        if (params.isHookless) {
+          svgModePillEl.className =
+            "rounded border border-rose-600/70 bg-[#2c1014] px-2 py-0.5 font-mono text-[10px] font-bold text-rose-200";
+          svgModePillEl.textContent = isKo ? "후크리스 · 5.0 bar 절대 상한" : "HOOKLESS · 5.0 BAR MAX";
+        } else {
+          svgModePillEl.className =
+            "rounded border border-white/15 bg-[#161616] px-2 py-0.5 font-mono text-[10px] font-bold text-neutral-300";
+          svgModePillEl.textContent = isKo ? "훅드 · 5.0 bar ETRTO 기준선" : "HOOKED · 5.0 BAR REF";
+        }
+      }
+
+      if (svgReadFrontEl) svgReadFrontEl.textContent = `${safeF.toFixed(2)} / ${safeFPsi.toFixed(1)}`;
+      if (svgReadRearEl) svgReadRearEl.textContent = `${safeR.toFixed(2)} / ${safeRPsi.toFixed(1)}`;
+      if (svgReadPumpEl) svgReadPumpEl.textContent = `${userB.toFixed(1)} / ${userPsi.toFixed(1)}`;
+
+      const userCaution =
+        !params.userOverHookless &&
+        ((params.isHookless && userB > 4.5) ||
+          (!params.isHookless && userB > 6.0) ||
+          userB - safeR > 0.35);
+
+      const pumpStroke = params.userOverHookless
+        ? "#f43f5e"
+        : userCaution
+          ? "#f59e0b"
+          : "#dafa9c";
+      const pumpFill = params.userOverHookless
+        ? "#2c1014"
+        : userCaution
+          ? "#291e09"
+          : "#1b2410";
+      const pumpText = params.userOverHookless
+        ? "#fca5a5"
+        : userCaution
+          ? "#f8cc6b"
+          : "#dafa9c";
+
+      if (svgReadPumpBoxEl && svgReadPumpLblEl) {
+        if (params.userOverHookless) {
+          svgReadPumpBoxEl.className = "rounded border border-rose-600/70 bg-[#2c1014] px-2 py-1";
+          svgReadPumpLblEl.className = "text-rose-300";
+        } else if (userCaution) {
+          svgReadPumpBoxEl.className = "rounded border border-amber-700/60 bg-[#291e09] px-2 py-1";
+          svgReadPumpLblEl.className = "text-amber-300";
+        } else {
+          svgReadPumpBoxEl.className = "rounded border border-[#dafa9c]/40 bg-[#1b2410]/70 px-2 py-1";
+          svgReadPumpLblEl.className = "text-[#dafa9c]";
+        }
+      }
+
+      // Zone bands inside track
+      const zonesHtml = params.isHookless
+        ? `
+          <rect x="${f1(PAD_L)}" y="${TRACK_Y}" width="${f1(x45 - PAD_L)}" height="${TRACK_H}" fill="rgba(52, 211, 153, 0.28)" />
+          <rect x="${f1(x45)}" y="${TRACK_Y}" width="${f1(x50 - x45)}" height="${TRACK_H}" fill="rgba(245, 158, 11, 0.32)" />
+          <rect x="${f1(x50)}" y="${TRACK_Y}" width="${f1(TRACK_R - x50)}" height="${TRACK_H}" fill="rgba(244, 63, 94, 0.26)" />
+          <rect x="${f1(x50)}" y="${TRACK_Y}" width="${f1(TRACK_R - x50)}" height="${TRACK_H}" fill="url(#tpg-danger-hatch)" />
+          <text x="${f1((PAD_L + x45) / 2)}" y="${TRACK_Y + 14.5}" text-anchor="middle" fill="#a7f3d0" font-family="DM Mono, ui-monospace, monospace" font-size="9" font-weight="700">${isKo ? "안전 구간" : "SAFE ZONE"}</text>
+          <text x="${f1((x45 + x50) / 2)}" y="${TRACK_Y + 14.5}" text-anchor="middle" fill="#fde68a" font-family="DM Mono, ui-monospace, monospace" font-size="8.5" font-weight="700">${isKo ? "주의" : "CAP"}</text>
+          <text x="${f1((x50 + TRACK_R) / 2)}" y="${TRACK_Y + 14.5}" text-anchor="middle" fill="#fecdd3" font-family="DM Mono, ui-monospace, monospace" font-size="9.5" font-weight="700">${isKo ? "위험 > 5.0 bar (72.5 psi)" : "DANGER > 5.0 BAR (72.5 PSI)"}</text>
+        `
+        : `
+          <rect x="${f1(PAD_L)}" y="${TRACK_Y}" width="${f1(x60 - PAD_L)}" height="${TRACK_H}" fill="rgba(52, 211, 153, 0.22)" />
+          <rect x="${f1(x60)}" y="${TRACK_Y}" width="${f1(x65 - x60)}" height="${TRACK_H}" fill="rgba(245, 158, 11, 0.26)" />
+          <rect x="${f1(x65)}" y="${TRACK_Y}" width="${f1(TRACK_R - x65)}" height="${TRACK_H}" fill="rgba(244, 63, 94, 0.22)" />
+          <text x="${f1((PAD_L + x50) / 2)}" y="${TRACK_Y + 14.5}" text-anchor="middle" fill="#a7f3d0" font-family="DM Mono, ui-monospace, monospace" font-size="9" font-weight="700">${isKo ? "안전 (훅드)" : "SAFE (HOOKED)"}</text>
+          <text x="${f1((x65 + TRACK_R) / 2)}" y="${TRACK_Y + 14.5}" text-anchor="middle" fill="#fecdd3" font-family="DM Mono, ui-monospace, monospace" font-size="8.5" font-weight="700">${isKo ? "고압 주의" : "SIDEWALL HIGH"}</text>
+        `;
+
+      // 5.0 bar ETRTO barrier / reference line
+      const capLineHtml = params.isHookless
+        ? `
+          <line x1="${f1(x50)}" y1="54" x2="${f1(x50)}" y2="96" stroke="#f43f5e" stroke-width="2.4" />
+          <circle cx="${f1(x50)}" cy="${TRACK_BOT}" r="3" fill="#f43f5e" stroke="#0f0f0f" stroke-width="1" />
+        `
+        : `
+          <line x1="${f1(x50)}" y1="60" x2="${f1(x50)}" y2="96" stroke="#a3a3a3" stroke-width="1.4" stroke-dasharray="3 2" />
+        `;
+
+      // Scale ticks (bar + psi)
+      const majorBars = [3.0, 4.0, 5.0, 6.0, 7.0, 7.5];
+      const minorBars = [3.5, 4.5, 5.5, 6.5];
+      const ticksHtml = [
+        ...minorBars.map((b) => {
+          const x = barToX(b);
+          return `<line x1="${f1(x)}" y1="${TRACK_BOT}" x2="${f1(x)}" y2="${TRACK_BOT + 3.5}" stroke="rgba(255,255,255,0.22)" stroke-width="1" />`;
+        }),
+        ...majorBars.map((b) => {
+          const x = barToX(b);
+          const isCap = b === 5.0;
+          const psiVal = isCap ? "72.5" : (b * BAR_TO_PSI).toFixed(0);
+          const barFill = isCap ? (params.isHookless ? "#fca5a5" : "#ffffff") : "#a3a3a3";
+          const psiFill = isCap && params.isHookless ? "#fb7185" : "#737373";
+          return `
+            <line x1="${f1(x)}" y1="${TRACK_BOT}" x2="${f1(x)}" y2="${TRACK_BOT + 6}" stroke="${isCap && params.isHookless ? "#f43f5e" : "rgba(255,255,255,0.38)"}" stroke-width="${isCap ? "1.5" : "1"}" />
+            <text x="${f1(x)}" y="${TRACK_BOT + 16}" text-anchor="middle" fill="${barFill}" font-family="DM Mono, ui-monospace, monospace" font-size="9.5" font-weight="${isCap ? "700" : "500"}">${b.toFixed(1)}</text>
+            <text x="${f1(x)}" y="${TRACK_BOT + 26}" text-anchor="middle" fill="${psiFill}" font-family="DM Mono, ui-monospace, monospace" font-size="8">${psiVal}${isCap ? (params.isHookless ? " MAX" : " ref") : ""}</text>
+          `;
+        }),
+      ].join("");
+
+      // Collision-avoidance positioning for Front & Rear badges above track
+      const pillW = 96;
+      const pillH = 30;
+      const halfPillW = pillW / 2;
+      const minCenter = PAD_L + halfPillW;
+      const maxCenter = TRACK_R - halfPillW;
+      const minDist = pillW + 8;
+
+      let pxF = Math.max(minCenter, Math.min(maxCenter, xF));
+      let pxR = Math.max(minCenter, Math.min(maxCenter, xR));
+      if (pxR - pxF < minDist) {
+        const mid = (pxF + pxR) / 2;
+        pxF = mid - minDist / 2;
+        pxR = mid + minDist / 2;
+        if (pxF < minCenter) {
+          pxF = minCenter;
+          pxR = Math.min(maxCenter, pxF + minDist);
+        } else if (pxR > maxCenter) {
+          pxR = maxCenter;
+          pxF = Math.max(minCenter, pxR - minDist);
+        }
+      }
+
+      const fOffPrefix = safeF < MIN_BAR ? "◀ " : safeF > MAX_BAR ? "▶ " : "";
+      const rOffPrefix = safeR < MIN_BAR ? "◀ " : safeR > MAX_BAR ? "▶ " : "";
+      const fTitle = `${fOffPrefix}${isKo ? "앞" : "F"} ${safeF.toFixed(2)} bar`;
+      const fSub = `${safeFPsi.toFixed(1)} psi${params.frontClamped ? " · CAP" : ""}`;
+      const rTitle = `${rOffPrefix}${isKo ? "뒤" : "R"} ${safeR.toFixed(2)} bar`;
+      const rSub = `${safeRPsi.toFixed(1)} psi${params.rearClamped ? " · CAP" : ""}`;
+
+      const topMarkersHtml = `
+        <path d="M ${f1(pxF)} 36 L ${f1(pxF)} 47 L ${f1(xF)} 57 L ${f1(xF)} 62" fill="none" stroke="#38bdf8" stroke-opacity="0.8" stroke-width="1.3" />
+        <polygon points="${f1(xF)},68 ${f1(xF - 4.5)},61 ${f1(xF + 4.5)},61" fill="#38bdf8" />
+        <line x1="${f1(xF)}" y1="${TRACK_Y}" x2="${f1(xF)}" y2="${TRACK_BOT}" stroke="#38bdf8" stroke-width="2" />
+        <rect x="${f1(pxF - halfPillW)}" y="6" width="${pillW}" height="${pillH}" rx="4" fill="#0f1f30" stroke="#38bdf8" stroke-width="1.2" />
+        <text x="${f1(pxF)}" y="18.5" text-anchor="middle" fill="#93c5fd" font-family="DM Mono, ui-monospace, monospace" font-size="9.5" font-weight="700">${esc(fTitle)}</text>
+        <text x="${f1(pxF)}" y="30" text-anchor="middle" fill="#d8d8d8" font-family="DM Mono, ui-monospace, monospace" font-size="8.5">${esc(fSub)}</text>
+
+        <path d="M ${f1(pxR)} 36 L ${f1(pxR)} 47 L ${f1(xR)} 57 L ${f1(xR)} 62" fill="none" stroke="#34d399" stroke-opacity="0.8" stroke-width="1.3" />
+        <polygon points="${f1(xR)},68 ${f1(xR - 4.5)},61 ${f1(xR + 4.5)},61" fill="#34d399" />
+        <line x1="${f1(xR)}" y1="${TRACK_Y}" x2="${f1(xR)}" y2="${TRACK_BOT}" stroke="#34d399" stroke-width="2" />
+        <rect x="${f1(pxR - halfPillW)}" y="6" width="${pillW}" height="${pillH}" rx="4" fill="#0d261a" stroke="#34d399" stroke-width="1.2" />
+        <text x="${f1(pxR)}" y="18.5" text-anchor="middle" fill="#7ee8b7" font-family="DM Mono, ui-monospace, monospace" font-size="9.5" font-weight="700">${esc(rTitle)}</text>
+        <text x="${f1(pxR)}" y="30" text-anchor="middle" fill="#d8d8d8" font-family="DM Mono, ui-monospace, monospace" font-size="8.5">${esc(rSub)}</text>
+      `;
+
+      // User Pump Gauge Marker below scale
+      const uPillW = 186;
+      const uPillH = 32;
+      const pxU = Math.max(PAD_L + uPillW / 2, Math.min(TRACK_R - uPillW / 2, xU));
+      const uLine1 = isKo
+        ? `내 펌프 게이지 · ${userB.toFixed(1)} bar`
+        : `PUMP GAUGE · ${userB.toFixed(1)} bar`;
+      const uLine2 = `${userPsi.toFixed(1)} psi${
+        params.userOverHookless
+          ? isKo
+            ? " · 5.0 bar 초과!"
+            : " · OVER 5.0 CAP!"
+          : ""
+      }`;
+
+      const userMarkerHtml = `
+        <line x1="${f1(xU)}" y1="${TRACK_Y - 2}" x2="${f1(xU)}" y2="${TRACK_BOT + 2}" stroke="${pumpStroke}" stroke-width="2.4" />
+        <polygon points="${f1(xU)},${TRACK_Y + 4} ${f1(xU + 6)},${TRACK_Y + 11} ${f1(xU)},${TRACK_Y + 18} ${f1(xU - 6)},${TRACK_Y + 11}" fill="#0f0f0f" stroke="${pumpStroke}" stroke-width="2.2" />
+        <polygon points="${f1(xU)},121 ${f1(xU - 4.5)},128 ${f1(xU + 4.5)},128" fill="${pumpStroke}" />
+        <path d="M ${f1(xU)} 128 L ${f1(xU)} 133 L ${f1(pxU)} 136 L ${f1(pxU)} 140" fill="none" stroke="${pumpStroke}" stroke-opacity="0.85" stroke-width="1.3" />
+        <rect x="${f1(pxU - uPillW / 2)}" y="140" width="${uPillW}" height="${uPillH}" rx="4" fill="${pumpFill}" stroke="${pumpStroke}" stroke-width="1.4" />
+        <text x="${f1(pxU)}" y="153" text-anchor="middle" fill="${pumpText}" font-family="DM Mono, ui-monospace, monospace" font-size="9.5" font-weight="700">${esc(uLine1)}</text>
+        <text x="${f1(pxU)}" y="165.5" text-anchor="middle" fill="#e5e5e5" font-family="DM Mono, ui-monospace, monospace" font-size="8.5">${esc(uLine2)}</text>
+      `;
+
+      const modeAria = params.isHookless
+        ? isKo
+          ? "후크리스(TSS) 5.0 bar(72.5 psi) 절대 상한 적용"
+          : "Hookless TSS mode with hard 5.0 bar (72.5 psi) ceiling"
+        : isKo
+          ? "훅드(Hooked) 모드, ETRTO 5.0 bar 기준선 표시"
+          : "Hooked rim mode with ETRTO 5.0 bar reference marker";
+
+      pressureSvgEl.setAttribute(
+        "aria-label",
+        isKo
+          ? `ISO/ETRTO 공기압 안전 게이지(3.0–7.5 bar): ${modeAria}. 권장 앞 ${safeF.toFixed(2)} bar(${safeFPsi.toFixed(1)} psi), 권장 뒤 ${safeR.toFixed(2)} bar(${safeRPsi.toFixed(1)} psi), 사용자 펌프 ${userB.toFixed(1)} bar(${userPsi.toFixed(1)} psi)${params.userOverHookless ? " — 후크리스 상한 초과 위험" : ""}.`
+          : `ISO/ETRTO pressure safety gauge (3.0–7.5 bar): ${modeAria}. Recommended Front ${safeF.toFixed(2)} bar (${safeFPsi.toFixed(1)} psi), Rear ${safeR.toFixed(2)} bar (${safeRPsi.toFixed(1)} psi), Pump Gauge ${userB.toFixed(1)} bar (${userPsi.toFixed(1)} psi)${params.userOverHookless ? " — exceeds 5.0 bar hookless danger limit" : ""}.`
+      );
+
+      pressureSvgEl.innerHTML = `
+        <defs>
+          <pattern id="tpg-danger-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="8" stroke="#f43f5e" stroke-opacity="0.38" stroke-width="2" />
+          </pattern>
+          <clipPath id="tpg-track-clip">
+            <rect x="${PAD_L}" y="${TRACK_Y}" width="${TRACK_W}" height="${TRACK_H}" rx="5" />
+          </clipPath>
+        </defs>
+        <g aria-hidden="true">
+          <rect x="${PAD_L}" y="${TRACK_Y}" width="${TRACK_W}" height="${TRACK_H}" rx="5" fill="#161616" />
+          <g clip-path="url(#tpg-track-clip)">
+            ${zonesHtml}
+          </g>
+          <rect x="${PAD_L}" y="${TRACK_Y}" width="${TRACK_W}" height="${TRACK_H}" rx="5" fill="none" stroke="rgba(255,255,255,0.24)" stroke-width="1" />
+          ${capLineHtml}
+          ${ticksHtml}
+          ${topMarkersHtml}
+          ${userMarkerHtml}
+        </g>
+      `;
+    }
 
     function syncButtons() {
       tireBtns.forEach((b) => {
@@ -883,6 +1199,19 @@ const jsonLd = [
           }
         }
       }
+
+      renderPressureGaugeSvg({
+        safeFrontBar,
+        safeFrontPsi,
+        safeRearBar,
+        safeRearPsi,
+        userTargetBar,
+        userTargetPsi,
+        isHookless,
+        userOverHookless,
+        frontClamped,
+        rearClamped,
+      });
 
       if (shouldSync) syncHash();
     }

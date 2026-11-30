@@ -4,6 +4,7 @@ import AffiliateCtaCard from "../../../../components/AffiliateCtaCard.astro";
 import SafetyBanner from "../../../../components/SafetyBanner.astro";
 import SpecTable from "../../../../components/SpecTable.astro";
 import AdSlotReserve from "../../../../components/AdSlotReserve.astro";
+import AuditEvidenceCard from "../../../../components/AuditEvidenceCard.astro";
 import CategoryBenchmarkChart from "../../../../components/CategoryBenchmarkChart.astro";
 import MobileStickyCta from "../../../../components/MobileStickyCta.astro";
 import WattCheckCalc from "../../../../components/calculators/WattCheckCalc.astro";
@@ -17,6 +18,7 @@ import {
   getAllItems,
   getFallbackItems,
   getFxRates,
+  getItemAuditLog,
   getPrimaryVerticalHref,
   getRelatedVsForItem,
   getVerticalItems,
@@ -74,6 +76,7 @@ const kpis = getItemDerivedKpis(item, fx, locale);
 const relatedVs = getRelatedVsForItem(vertical, item.slug);
 const peers = getFallbackItems(item, 3);
 const categoryPeers = getVerticalItems(vertical).filter((p) => p.category === item.category);
+const auditLog = getItemAuditLog(vertical, item.slug);
 const verticalHref = getPrimaryVerticalHref(locale, vertical);
 const currentPath = `/${locale}/${vertical}/item/${item.slug}`;
 const availLocales = ACTIVE_LOCALES.filter((l) => item.available_locales.includes(l));
@@ -555,6 +558,18 @@ const jsonLd = [
   <div class="mt-8">
     <SafetyBanner vertical={vertical} locale={locale} item={item} />
   </div>
+
+  <!-- Evidence-Anchored Adversarial Audit Log -->
+  {auditLog && (
+    <AuditEvidenceCard
+      auditLog={auditLog}
+      locale={locale}
+      skuSlug={item.slug}
+      vertical={vertical}
+      infoGainScore={item.audit.info_gain_score}
+      humanSpotChecked={item.audit.human_spot_checked}
+    />
+  )}
 
   <!-- Official Citations -->
   <section class="mt-8 lab-card p-5" aria-labelledby="citations-heading">

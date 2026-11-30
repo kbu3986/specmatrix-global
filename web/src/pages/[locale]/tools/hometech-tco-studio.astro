@@ -637,6 +637,66 @@ const jsonLd = [
         </div>
       </div>
 
+      <!-- Cumulative TCO & Break-Even Crossover SVG Chart -->
+      <div
+        id="hts-tco-chart-wrap"
+        class="mt-5 rounded-lg border border-white/10 bg-[#111111] p-4"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+          <div class="min-w-0">
+            <div class="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+              {isKo
+                ? "누적 총소유비용(TCO) 추이 & 손익분기 교차점"
+                : "CUMULATIVE TCO TRAJECTORY & BREAK-EVEN CROSSOVER"}
+            </div>
+            <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              <span class="inline-flex min-w-0 items-center gap-1.5 font-medium text-neutral-200">
+                <span class="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-[#38bdf8]"></span>
+                <span id="hts-chart-legend-a" class="max-w-[200px] truncate sm:max-w-[260px]">
+                  A · {defaultA?.name ?? "Model A"}
+                </span>
+              </span>
+              <span class="inline-flex min-w-0 items-center gap-1.5 font-medium text-neutral-200">
+                <span class="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-[#34d399]"></span>
+                <span id="hts-chart-legend-b" class="max-w-[200px] truncate sm:max-w-[260px]">
+                  B · {defaultB?.name ?? "Model B"}
+                </span>
+              </span>
+            </div>
+          </div>
+          <span
+            id="hts-chart-breakeven-pill"
+            class="inline-flex items-center gap-1.5 rounded border border-white/15 bg-[#161616] px-2.5 py-1 font-mono text-[11px] font-semibold text-neutral-300"
+          >
+            {isKo ? "실시간 누적 TCO 분석" : "Live Cumulative TCO"}
+          </span>
+        </div>
+
+        <div class="mt-3 w-full overflow-hidden">
+          <svg
+            id="hts-tco-svg"
+            viewBox="0 0 640 250"
+            class="block h-auto w-full"
+            role="img"
+            aria-label={isKo
+              ? "모델 A와 모델 B의 연도별 누적 TCO 및 손익분기점 그래프"
+              : "Cumulative TCO trajectory and break-even crossover chart comparing Model A and Model B"}
+          >
+            <rect x="0" y="0" width="640" height="250" fill="transparent" />
+            <line x1="64" y1="216" x2="544" y2="216" stroke="rgba(255,255,255,0.18)" stroke-width="1" />
+          </svg>
+        </div>
+
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-neutral-400">
+          <span>
+            {isKo
+              ? "Year 0 = 초기 출고가(MSRP) · 기울기 = 연간 전기료 + 소모품 유지비"
+              : "Year 0 = Upfront MSRP · Slope = Annual Electricity + Consumables"}
+          </span>
+          <span id="hts-chart-slope-delta" class="tabular-nums">—</span>
+        </div>
+      </div>
+
       <!-- Side-by-Side TCO Breakdown Cards -->
       <div id="hts-tco-cards" class="mt-5 grid gap-4 md:grid-cols-2"></div>
 
@@ -945,6 +1005,11 @@ const jsonLd = [
     const paybackNoteEl = document.getElementById("hts-payback-note");
     const kwhDeltaEl = document.getElementById("hts-kwh-delta");
     const jumpCompareEl = document.getElementById("hts-jump-compare") as HTMLAnchorElement | null;
+    const tcoSvgEl = document.getElementById("hts-tco-svg");
+    const chartLegendAEl = document.getElementById("hts-chart-legend-a");
+    const chartLegendBEl = document.getElementById("hts-chart-legend-b");
+    const chartBreakevenPillEl = document.getElementById("hts-chart-breakeven-pill");
+    const chartSlopeDeltaEl = document.getElementById("hts-chart-slope-delta");
     const tcoCardsEl = document.getElementById("hts-tco-cards");
 
     const gridBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".hts-grid-btn"));
@@ -1074,6 +1139,340 @@ const jsonLd = [
       };
     }
 
+    type TcoMetrics = ReturnType<typeof computeTcoModel>;
+
+    function fmtAxisMoney(amount: number, curr: "USD" | "KRW" | "EUR" | "JPY"): string {
+      const v = Number.isFinite(amount) ? Math.max(0, amount) : 0;
+      if (curr === "KRW") {
+        if (v === 0) return isKo ? "0원" : "₩0";
+        if (v >= 1_000_000) {
+          return isKo
+            ? `${Math.round(v / 10_000)}만`
+            : `₩${(v / 1_000_000).toFixed(v % 1_000_000 === 0 ? 0 : 1)}M`;
+        }
+        if (v >= 10_000) {
+          return isKo ? `${Math.round(v / 10_000)}만` : `₩${Math.round(v / 1000)}k`;
+        }
+        return isKo ? `${Math.round(v)}원` : `₩${Math.round(v)}`;
+      }
+      if (curr === "JPY") {
+        if (v === 0) return "¥0";
+        if (v >= 10_000) return `¥${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k`;
+        return `¥${Math.round(v)}`;
+      }
+      const sym = curr === "EUR" ? "€" : "$";
+      if (v === 0) return `${sym}0`;
+      if (v >= 10_000) return `${sym}${(v / 1000).toFixed(1)}k`;
+      return `${sym}${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(v))}`;
+    }
+
+    function fmtEndMoney(amount: number, curr: "USD" | "KRW" | "EUR" | "JPY"): string {
+      const v = Number.isFinite(amount) ? Math.max(0, amount) : 0;
+      if (curr === "KRW") {
+        if (v >= 10_000) {
+          const man = v / 10_000;
+          return isKo
+            ? `${man >= 100 ? Math.round(man) : man.toFixed(1)}만원`
+            : v >= 1_000_000
+              ? `₩${(v / 1_000_000).toFixed(2)}M`
+              : `₩${Math.round(v / 1000)}k`;
+        }
+        return isKo ? `${Math.round(v)}원` : `₩${Math.round(v)}`;
+      }
+      if (curr === "JPY") {
+        return `¥${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(v))}`;
+      }
+      const sym = curr === "EUR" ? "€" : "$";
+      return `${sym}${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.round(v))}`;
+    }
+
+    function niceYScale(rawMax: number): { yMax: number; step: number } {
+      const safeMax = Number.isFinite(rawMax) && rawMax > 0 ? rawMax * 1.15 : 100;
+      const rawStep = safeMax / 4;
+      const mag = Math.pow(10, Math.floor(Math.log10(Math.max(rawStep, 1e-6))));
+      const norm = rawStep / mag;
+      const mult = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+      const step = Math.max(1e-6, mult * mag);
+      const yMax = Math.max(step, Math.ceil(safeMax / step) * step);
+      return { yMax, step };
+    }
+
+    function renderTcoChart(
+      skuA: StudioSku,
+      skuB: StudioSku,
+      mA: TcoMetrics,
+      mB: TcoMetrics,
+      years: number,
+      curr: "USD" | "KRW" | "EUR" | "JPY"
+    ) {
+      if (!tcoSvgEl) return;
+
+      const safeYears = Math.max(1, Math.min(5, Math.round(Number.isFinite(years) ? years : 3)));
+      const hwA = Number.isFinite(mA.hw) ? Math.max(0, mA.hw) : 0;
+      const hwB = Number.isFinite(mB.hw) ? Math.max(0, mB.hw) : 0;
+      const opA = Number.isFinite(mA.annualOp) ? Math.max(0, mA.annualOp) : 0;
+      const opB = Number.isFinite(mB.annualOp) ? Math.max(0, mB.annualOp) : 0;
+      const endA = hwA + opA * safeYears;
+      const endB = hwB + opB * safeYears;
+
+      if (chartLegendAEl) chartLegendAEl.textContent = `A · ${skuA.name}`;
+      if (chartLegendBEl) chartLegendBEl.textContent = `B · ${skuB.name}`;
+      if (chartSlopeDeltaEl) {
+        chartSlopeDeltaEl.textContent = isKo
+          ? `연 유지비: A ${fmtMoney(opA, curr)}/년 vs B ${fmtMoney(opB, curr)}/년`
+          : `Annual OpEx: A ${fmtMoney(opA, curr)}/yr vs B ${fmtMoney(opB, curr)}/yr`;
+      }
+
+      const W = 640;
+      const H = 250;
+      const padL = 64;
+      const padR = 98;
+      const padT = 26;
+      const padB = 34;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const baseY = padT + plotH;
+
+      const rawMax = Math.max(hwA, hwB, endA, endB);
+      const { yMax, step } = niceYScale(rawMax);
+
+      const xOf = (yr: number): number => {
+        const clamped = Math.max(0, Math.min(safeYears, Number.isFinite(yr) ? yr : 0));
+        return padL + (clamped / safeYears) * plotW;
+      };
+      const yOf = (val: number): number => {
+        const clamped = Math.max(0, Math.min(yMax, Number.isFinite(val) ? val : 0));
+        return baseY - (clamped / Math.max(1e-6, yMax)) * plotH;
+      };
+      const f1 = (n: number): string => (Number.isFinite(n) ? n.toFixed(1) : "0.0");
+
+      const epsMoney = curr === "KRW" || curr === "JPY" ? 100 : 0.5;
+      const epsOp = curr === "KRW" || curr === "JPY" ? 10 : 0.05;
+      const hwDiff = hwA - hwB;
+      const opDiff = opA - opB;
+      const linesIdentical = Math.abs(hwDiff) < epsMoney && Math.abs(opDiff) < epsOp;
+
+      let crossYear: number | null = null;
+      let crossMonths: number | null = null;
+      let crossCost: number | null = null;
+
+      if (Math.abs(hwDiff) >= epsMoney && Math.abs(opDiff) > 1e-6) {
+        const t = (hwB - hwA) / opDiff;
+        if (Number.isFinite(t) && t > 0.01) {
+          crossYear = t;
+          crossMonths = t * 12;
+          crossCost = hwA + opA * t;
+        }
+      }
+
+      const crossInHorizon =
+        crossYear !== null &&
+        crossMonths !== null &&
+        crossCost !== null &&
+        crossYear > 0.01 &&
+        crossYear <= safeYears + 1e-6;
+
+      // Update header break-even status pill
+      if (chartBreakevenPillEl) {
+        if (linesIdentical) {
+          chartBreakevenPillEl.className =
+            "inline-flex items-center gap-1.5 rounded border border-white/15 bg-[#161616] px-2.5 py-1 font-mono text-[11px] font-semibold text-neutral-300";
+          chartBreakevenPillEl.textContent = isKo ? "누적 TCO 곡선 동일" : "Identical TCO Curve";
+        } else if (crossInHorizon && crossMonths !== null) {
+          chartBreakevenPillEl.className =
+            "inline-flex items-center gap-1.5 rounded border border-[#dafa9c]/60 bg-[#1e2612] px-2.5 py-1 font-mono text-[11px] font-bold text-[#dafa9c]";
+          chartBreakevenPillEl.textContent = isKo
+            ? `손익분기 교차 · ${crossMonths.toFixed(1)}개월`
+            : `Break-Even · ${crossMonths.toFixed(1)} mo`;
+        } else if (crossMonths !== null && crossYear !== null && crossYear > safeYears) {
+          chartBreakevenPillEl.className =
+            "inline-flex items-center gap-1.5 rounded border border-amber-700/50 bg-[#291e09] px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-200";
+          chartBreakevenPillEl.textContent = isKo
+            ? `손익분기 ${crossMonths.toFixed(1)}개월 (${safeYears}년 초과)`
+            : `Crossover ${crossMonths.toFixed(1)} mo (> ${safeYears} yr)`;
+        } else if (Math.abs(hwDiff) < epsMoney) {
+          chartBreakevenPillEl.className =
+            "inline-flex items-center gap-1.5 rounded border border-teal-700/50 bg-[#0b2626] px-2.5 py-1 font-mono text-[11px] font-semibold text-teal-200";
+          chartBreakevenPillEl.textContent = isKo
+            ? "초기가 동일 · 0년차부터 격차"
+            : "Same Upfront · Diverges Yr 0";
+        } else {
+          const day1Side = hwA < hwB ? "A" : "B";
+          const pillCls =
+            day1Side === "A"
+              ? "border-sky-700/60 bg-[#0f1f30] text-sky-200"
+              : "border-emerald-700/60 bg-[#0d261a] text-emerald-200";
+          chartBreakevenPillEl.className = `inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[11px] font-semibold ${pillCls}`;
+          chartBreakevenPillEl.textContent = isKo
+            ? `교차 없음 · 모델 ${day1Side} 첫날부터 우세`
+            : `No Crossover · Model ${day1Side} Wins Day 1`;
+        }
+      }
+
+      // Build Y-axis ticks & gridlines
+      const yGridParts: string[] = [];
+      const tickCount = Math.min(8, Math.max(2, Math.round(yMax / step)));
+      for (let i = 0; i <= tickCount; i += 1) {
+        const val = i === tickCount ? yMax : Math.min(yMax, i * step);
+        const y = yOf(val);
+        const isBase = i === 0;
+        yGridParts.push(
+          `<line x1="${f1(padL)}" y1="${f1(y)}" x2="${f1(padL + plotW)}" y2="${f1(y)}" stroke="${isBase ? "rgba(255,255,255,0.20)" : "rgba(255,255,255,0.08)"}" stroke-width="1"${isBase ? "" : ' stroke-dasharray="3 3"'} />`,
+          `<text x="${f1(padL - 8)}" y="${f1(y + 3.5)}" text-anchor="end" fill="#9a9a9a" font-family="DM Mono, ui-monospace, monospace" font-size="10">${esc(fmtAxisMoney(val, curr))}</text>`
+        );
+      }
+
+      // Build X-axis integer year ticks & vertical hairlines
+      const xGridParts: string[] = [];
+      for (let yr = 0; yr <= safeYears; yr += 1) {
+        const x = xOf(yr);
+        const lbl =
+          yr === 0
+            ? isKo
+              ? "0년"
+              : "Yr 0"
+            : isKo
+              ? `${yr}년`
+              : `Yr ${yr}`;
+        xGridParts.push(
+          `<line x1="${f1(x)}" y1="${f1(padT)}" x2="${f1(x)}" y2="${f1(baseY)}" stroke="rgba(255,255,255,0.06)" stroke-width="1" />`,
+          `<line x1="${f1(x)}" y1="${f1(baseY)}" x2="${f1(x)}" y2="${f1(baseY + 4)}" stroke="rgba(255,255,255,0.28)" stroke-width="1" />`,
+          `<text x="${f1(x)}" y="${f1(baseY + 18)}" text-anchor="middle" fill="${yr === 0 || yr === safeYears ? "#d8d8d8" : "#9a9a9a"}" font-family="DM Mono, ui-monospace, monospace" font-size="10.5" font-weight="${yr === safeYears ? "700" : "500"}">${esc(lbl)}</text>`
+        );
+      }
+
+      const x0 = xOf(0);
+      const xN = xOf(safeYears);
+      const yA0 = yOf(hwA);
+      const yB0 = yOf(hwB);
+      const yAN = yOf(endA);
+      const yBN = yOf(endB);
+
+      // Shaded savings delta area
+      let areaHtml = "";
+      if (!linesIdentical) {
+        if (crossInHorizon && crossYear !== null && crossCost !== null && crossYear < safeYears - 0.01) {
+          const cx = xOf(crossYear);
+          const cy = yOf(crossCost);
+          const preFill = hwA < hwB ? "rgba(56, 189, 248, 0.10)" : "rgba(52, 211, 153, 0.10)";
+          const postFill = endA < endB ? "rgba(56, 189, 248, 0.16)" : "rgba(52, 211, 153, 0.16)";
+          areaHtml =
+            `<polygon points="${f1(x0)},${f1(yA0)} ${f1(cx)},${f1(cy)} ${f1(x0)},${f1(yB0)}" fill="${preFill}" />` +
+            `<polygon points="${f1(cx)},${f1(cy)} ${f1(xN)},${f1(yAN)} ${f1(xN)},${f1(yBN)}" fill="${postFill}" />`;
+        } else {
+          const fill = endA <= endB ? "rgba(56, 189, 248, 0.12)" : "rgba(52, 211, 153, 0.12)";
+          areaHtml = `<polygon points="${f1(x0)},${f1(yA0)} ${f1(xN)},${f1(yAN)} ${f1(xN)},${f1(yBN)} ${f1(x0)},${f1(yB0)}" fill="${fill}" />`;
+        }
+      }
+
+      // Year nodes along both lines
+      const dotsParts: string[] = [];
+      for (let yr = 0; yr <= safeYears; yr += 1) {
+        const x = xOf(yr);
+        const ya = yOf(hwA + opA * yr);
+        const yb = yOf(hwB + opB * yr);
+        const isEnd = yr === 0 || yr === safeYears;
+        const r = isEnd ? 4 : 2.5;
+        dotsParts.push(
+          `<circle cx="${f1(x)}" cy="${f1(ya)}" r="${r}" fill="#38bdf8" stroke="#0f0f0f" stroke-width="${isEnd ? "1.6" : "1"}" />`,
+          `<circle cx="${f1(x)}" cy="${f1(yb)}" r="${r}" fill="#34d399" stroke="#0f0f0f" stroke-width="${isEnd ? "1.6" : "1"}" />`
+        );
+      }
+
+      // Right-hand endpoint cost callouts (with collision avoidance)
+      let lblYA = yAN;
+      let lblYB = yBN;
+      const minSep = 20;
+      if (Math.abs(lblYA - lblYB) < minSep) {
+        const mid = (lblYA + lblYB) / 2;
+        if (lblYA <= lblYB) {
+          lblYA = mid - minSep / 2;
+          lblYB = mid + minSep / 2;
+        } else {
+          lblYB = mid - minSep / 2;
+          lblYA = mid + minSep / 2;
+        }
+      }
+      lblYA = Math.max(padT + 8, Math.min(baseY - 8, lblYA));
+      lblYB = Math.max(padT + 8, Math.min(baseY - 8, lblYB));
+      if (Math.abs(lblYA - lblYB) < minSep - 2) {
+        if (lblYA <= lblYB) {
+          lblYA = Math.max(padT + 8, lblYB - minSep);
+        } else {
+          lblYB = Math.max(padT + 8, lblYA - minSep);
+        }
+      }
+
+      const endLabelsHtml = `
+        <line x1="${f1(xN + 5)}" y1="${f1(yAN)}" x2="${f1(xN + 11)}" y2="${f1(lblYA)}" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1" />
+        <text x="${f1(xN + 14)}" y="${f1(lblYA + 3.5)}" fill="#93c5fd" font-family="DM Mono, ui-monospace, monospace" font-size="10.5" font-weight="700">A ${esc(fmtEndMoney(endA, curr))}</text>
+        <line x1="${f1(xN + 5)}" y1="${f1(yBN)}" x2="${f1(xN + 11)}" y2="${f1(lblYB)}" stroke="#34d399" stroke-opacity="0.6" stroke-width="1" />
+        <text x="${f1(xN + 14)}" y="${f1(lblYB + 3.5)}" fill="#7ee8b7" font-family="DM Mono, ui-monospace, monospace" font-size="10.5" font-weight="700">B ${esc(fmtEndMoney(endB, curr))}</text>
+      `;
+
+      // Highlighted Break-Even Crossover Marker (#dafa9c)
+      let crossoverHtml = "";
+      if (crossInHorizon && crossYear !== null && crossMonths !== null && crossCost !== null) {
+        const cx = xOf(Math.min(safeYears, crossYear));
+        const cy = yOf(crossCost);
+        const moLabel = isKo ? `${crossMonths.toFixed(1)}개월` : `${crossMonths.toFixed(1)} mo`;
+        const pillText = isKo ? `손익분기 ${moLabel}` : `Break-Even ${moLabel}`;
+        const pillW = isKo ? 116 : Math.max(114, Math.round(pillText.length * 6.4 + 18));
+        const pillH = 22;
+        const pillX = Math.max(padL + 4, Math.min(padL + plotW - pillW - 4, cx - pillW / 2));
+        const placeAbove = cy - pillH - 13 >= 4;
+        const pillY = placeAbove ? cy - pillH - 12 : Math.min(baseY - pillH - 4, cy + 12);
+        const connY1 = placeAbove ? pillY + pillH : pillY;
+        const connY2 = placeAbove ? cy - 6 : cy + 6;
+
+        crossoverHtml = `
+          <line x1="${f1(cx)}" y1="${f1(cy)}" x2="${f1(cx)}" y2="${f1(baseY)}" stroke="#dafa9c" stroke-opacity="0.72" stroke-width="1.4" stroke-dasharray="4 3" />
+          <line x1="${f1(cx)}" y1="${f1(connY1)}" x2="${f1(cx)}" y2="${f1(connY2)}" stroke="#dafa9c" stroke-opacity="0.8" stroke-width="1.2" />
+          <circle cx="${f1(cx)}" cy="${f1(cy)}" r="10.5" fill="#dafa9c" fill-opacity="0.18" />
+          <circle cx="${f1(cx)}" cy="${f1(cy)}" r="5.5" fill="#0f0f0f" stroke="#dafa9c" stroke-width="2.4" />
+          <circle cx="${f1(cx)}" cy="${f1(cy)}" r="2" fill="#dafa9c" />
+          <rect x="${f1(pillX)}" y="${f1(pillY)}" width="${f1(pillW)}" height="${pillH}" rx="4" fill="#dafa9c" stroke="#0f0f0f" stroke-width="1" />
+          <text x="${f1(pillX + pillW / 2)}" y="${f1(pillY + 14.5)}" text-anchor="middle" fill="#0f0f0f" font-family="DM Mono, ui-monospace, monospace" font-size="10.5" font-weight="700">${esc(pillText)}</text>
+        `;
+      }
+
+      const breakEvenAria = linesIdentical
+        ? isKo
+          ? "두 모델의 누적 TCO 곡선이 동일합니다."
+          : "Both models follow an identical TCO curve."
+        : crossInHorizon && crossMonths !== null && crossCost !== null
+          ? isKo
+            ? `${crossMonths.toFixed(1)}개월 시점(${fmtMoney(crossCost, curr)})에서 손익분기 교차가 발생합니다.`
+            : `Break-even crossover occurs at ${crossMonths.toFixed(1)} months (${fmtMoney(crossCost, curr)}).`
+          : crossMonths !== null && crossYear !== null && crossYear > safeYears
+            ? isKo
+              ? `손익분기점은 ${crossMonths.toFixed(1)}개월로 ${safeYears}년 비교 기간을 초과합니다.`
+              : `Break-even at ${crossMonths.toFixed(1)} months falls outside the ${safeYears}-year horizon.`
+            : isKo
+              ? "비교 기간 내 교차 없이 한 모델이 첫날부터 우세합니다."
+              : "No crossover; one model leads from Day 1.";
+
+      tcoSvgEl.setAttribute(
+        "aria-label",
+        isKo
+          ? `${safeYears}년 누적 TCO 그래프: 모델 A ${skuA.name} 초기 ${fmtMoney(hwA, curr)}에서 ${safeYears}년차 ${fmtMoney(endA, curr)}, 모델 B ${skuB.name} 초기 ${fmtMoney(hwB, curr)}에서 ${safeYears}년차 ${fmtMoney(endB, curr)}. ${breakEvenAria}`
+          : `${safeYears}-year cumulative TCO chart: Model A ${skuA.name} from ${fmtMoney(hwA, curr)} to ${fmtMoney(endA, curr)}; Model B ${skuB.name} from ${fmtMoney(hwB, curr)} to ${fmtMoney(endB, curr)}. ${breakEvenAria}`
+      );
+
+      tcoSvgEl.innerHTML = `
+        <g aria-hidden="true">
+          ${yGridParts.join("")}
+          ${xGridParts.join("")}
+          ${areaHtml}
+          <line x1="${f1(x0)}" y1="${f1(yA0)}" x2="${f1(xN)}" y2="${f1(yAN)}" stroke="#38bdf8" stroke-width="2.6" stroke-linecap="round" />
+          <line x1="${f1(x0)}" y1="${f1(yB0)}" x2="${f1(xN)}" y2="${f1(yBN)}" stroke="#34d399" stroke-width="2.6" stroke-linecap="round"${linesIdentical ? ' stroke-dasharray="6 4"' : ""} />
+          ${dotsParts.join("")}
+          ${crossoverHtml}
+          ${endLabelsHtml}
+        </g>
+      `;
+    }
+
     function renderTco(shouldSync = false) {
       const skuA = skuMap.get(selA?.value || payload.defaultSlugA) || payload.items[0];
       const skuB = skuMap.get(selB?.value || payload.defaultSlugB) || payload.items[1] || payload.items[0];
@@ -1179,6 +1578,8 @@ const jsonLd = [
               ? `${lowerKwhSide}가 연 ${kwhDiff.toFixed(1)} kWh 절감`
               : `${lowerKwhSide} uses ${kwhDiff.toFixed(1)} kWh/yr less`;
       }
+
+      renderTcoChart(skuA, skuB, mA, mB, years, tariff.currency);
 
       if (tcoCardsEl) {
         const entries = [

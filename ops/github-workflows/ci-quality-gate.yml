@@ -48,6 +48,9 @@ jobs:
       - name: Pipeline Unit Tests
         run: npm run test:pipeline
 
+      - name: Web Derived Math & Audit Hygiene Tests
+        run: npm run test:web
+
       - name: Astro & TypeScript Static Check
         run: npm --prefix web run check
 
