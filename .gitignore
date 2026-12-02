@@ -15,3 +15,10 @@ Thumbs.db
 ops/seeding-posts.md
 .taste-skill/
 shots/
+
+# Headless GA4/GSC telemetry secrets & local audit reports (never commit)
+.env.telemetry.local
+ops/.env.telemetry.local
+*-sa-key*.json
+gcp-telemetry-sa*.json
+data/audit/telemetry-report*.json
