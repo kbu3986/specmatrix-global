@@ -5,6 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const DEFAULT_GSC_SITE_URL = "https://kbu3986.github.io/specmatrix-global/";
+export const DEFAULT_GSC_PATH_PREFIX = "";
+export const DEFAULT_PIN2PIN_GSC_SITE_URL = "https://kbu3986.github.io/pin2pin-global/";
 export const DEFAULT_TELEMETRY_DAYS = 7;
 export const DEFAULT_GSC_DAYS = 28;
 export const DEFAULT_SITEMAP_EXPECTED_URLS = 257;
@@ -239,6 +241,7 @@ export function loadTelemetryConfig({ cwd = process.cwd(), env = process.env } =
   const rawPropertyId = pick(["SPECMATRIX_GA4_PROPERTY_ID"]);
   const ga4PropertyId = rawPropertyId.replace(/^properties\//i, "");
   const gscSiteUrl = pick(["SPECMATRIX_GSC_SITE_URL"]) || DEFAULT_GSC_SITE_URL;
+  const gscPathPrefix = pick(["SPECMATRIX_GSC_PATH_PREFIX"]) || DEFAULT_GSC_PATH_PREFIX;
   const days = toPositiveInt(
     pick(["SPECMATRIX_TELEMETRY_DAYS", "SPECMATRIX_GA4_DAYS"]),
     DEFAULT_TELEMETRY_DAYS
@@ -252,6 +255,7 @@ export function loadTelemetryConfig({ cwd = process.cwd(), env = process.env } =
     keyPath,
     ga4PropertyId,
     gscSiteUrl,
+    gscPathPrefix,
     days,
     sitemapExpectedUrls,
   };
@@ -637,6 +641,7 @@ function normalizeSitemaps(rawList) {
   const indexed = hasIndexedCount
     ? aggregatePool.reduce((a, s) => a + (s.indexed ?? 0), 0)
     : null;
+  const pendingCount = sitemaps.filter((s) => s.isPending === true).length;
   const warnings = sitemaps.reduce((a, s) => a + s.warnings, 0);
   const errors = sitemaps.reduce((a, s) => a + s.errors, 0);
 
@@ -647,6 +652,7 @@ function normalizeSitemaps(rawList) {
       submitted,
       indexed,
       hasIndexedCount,
+      pendingCount,
       warnings,
       errors,
     },
@@ -656,12 +662,15 @@ function normalizeSitemaps(rawList) {
 /**
  * 6. Fetches Google Search Console sitemaps, searchAnalytics totals + top 10 queries +
  *    top 10 pages, and optional URL Inspection API result.
+ *    When pathPrefix is provided (e.g. "/specmatrix-global/"), scopes searchAnalytics
+ *    via page-contains dimensionFilterGroups and filters sitemaps by path inclusion.
  */
 export async function fetchGscSummary({
   accessToken,
   siteUrl,
   days = DEFAULT_GSC_DAYS,
   inspectUrl = null,
+  pathPrefix = "",
   fetchImpl = fetch,
 } = {}) {
   if (typeof accessToken !== "string" || !accessToken.trim()) {
@@ -671,6 +680,7 @@ export async function fetchGscSummary({
   if (!cleanSiteUrl) {
     throw new Error("fetchGscSummary requires a non-empty siteUrl.");
   }
+  const cleanPathPrefix = typeof pathPrefix === "string" ? pathPrefix.trim() : "";
 
   const safeDays = toPositiveInt(days, DEFAULT_GSC_DAYS);
   const dateRange = buildUtcDateRange(safeDays);
@@ -712,10 +722,31 @@ export async function fetchGscSummary({
   // Fetch sitemaps first so 403/404 fails fast with a clean single error.
   const sitemapsRaw = await requestJson(sitemapsUrl, { method: "GET" });
 
+  const pathFilterPayload = cleanPathPrefix
+    ? {
+        dimensionFilterGroups: [
+          {
+            filters: [
+              {
+                dimension: "page",
+                operator: "contains",
+                expression: cleanPathPrefix,
+              },
+            ],
+          },
+        ],
+      }
+    : {};
+
   const pendingCalls = [
     requestJson(analyticsUrl, {
       method: "POST",
-      body: { startDate: dateRange.startDate, endDate: dateRange.endDate, rowLimit: 1 },
+      body: {
+        startDate: dateRange.startDate,
+        endDate: dateRange.endDate,
+        rowLimit: 1,
+        ...pathFilterPayload,
+      },
     }),
     requestJson(analyticsUrl, {
       method: "POST",
@@ -724,6 +755,7 @@ export async function fetchGscSummary({
         endDate: dateRange.endDate,
         dimensions: ["query"],
         rowLimit: 10,
+        ...pathFilterPayload,
       },
     }),
     requestJson(analyticsUrl, {
@@ -733,6 +765,7 @@ export async function fetchGscSummary({
         endDate: dateRange.endDate,
         dimensions: ["page"],
         rowLimit: 10,
+        ...pathFilterPayload,
       },
     }),
   ];
@@ -751,7 +784,11 @@ export async function fetchGscSummary({
   }
 
   const [totalsRaw, queriesRaw, pagesRaw, inspectRaw] = await Promise.all(pendingCalls);
-  const { sitemaps, sitemapTotals } = normalizeSitemaps(sitemapsRaw.sitemap);
+  const rawSitemapList = Array.isArray(sitemapsRaw.sitemap) ? sitemapsRaw.sitemap : [];
+  const filteredRawSitemaps = cleanPathPrefix
+    ? rawSitemapList.filter((sm) => typeof sm?.path === "string" && sm.path.includes(cleanPathPrefix))
+    : rawSitemapList;
+  const { sitemaps, sitemapTotals } = normalizeSitemaps(filteredRawSitemaps);
 
   const totalRow = totalsRaw?.rows?.[0] || {};
   const totals = {
@@ -802,6 +839,7 @@ export async function fetchGscSummary({
 
   return {
     siteUrl: cleanSiteUrl,
+    pathPrefix: cleanPathPrefix || null,
     days: safeDays,
     dateRange,
     sitemaps,
@@ -834,9 +872,13 @@ export function evaluateKpiGate({
         : null;
 
   const effectiveSubmitted =
-    gscSubmitted !== null && submittedUrls === DEFAULT_SITEMAP_EXPECTED_URLS
-      ? gscSubmitted
-      : toPositiveInt(submittedUrls, gscSubmitted || DEFAULT_SITEMAP_EXPECTED_URLS);
+    submittedUrls === null
+      ? (gscSubmitted ?? 0)
+      : gscSubmitted !== null && submittedUrls === DEFAULT_SITEMAP_EXPECTED_URLS
+        ? gscSubmitted
+        : toPositiveInt(submittedUrls, gscSubmitted || DEFAULT_SITEMAP_EXPECTED_URLS);
+
+  const pendingSitemaps = toNonNegativeInt(gsc?.sitemapTotals?.pendingCount, 0);
 
   let indexedUrls = null;
   if (typeof gsc?.sitemapTotals?.indexed === "number" && Number.isFinite(gsc.sitemapTotals.indexed)) {
@@ -886,8 +928,9 @@ export function evaluateKpiGate({
 
   if (indexRatePct === null) {
     verdict = "WAIT";
+    const pendingNote = pendingSitemaps > 0 ? `, 대기 중 사이트맵 ${pendingSitemaps}건` : "";
     reasons.push(
-      `GSC 사이트맵 색인 수치가 아직 보고되지 않았습니다(제출 기준 ${effectiveSubmitted}개, 파일럿 ${safePilotDays}일차). --inspect <url>로 핵심 페이지 색인 상태를 병행 점검하세요.`
+      `GSC 사이트맵 색인 수치가 아직 보고되지 않았습니다(제출 기준 ${effectiveSubmitted}개${pendingNote}, 파일럿 ${safePilotDays}일차). --inspect <url>로 핵심 페이지 색인 상태를 병행 점검하세요.`
     );
   } else if (indexRatePct >= 80) {
     verdict = "GO";
@@ -976,35 +1019,25 @@ function escapeCell(text) {
     .trim();
 }
 
-/**
- * 8. Formats a crisp Korean Markdown telemetry report with KPI verdict and tables.
- */
-export function formatMarkdownReport({
-  ga4 = null,
-  gsc = null,
-  gate = null,
-  siteUrl = DEFAULT_GSC_SITE_URL,
-  propertyId = "",
-  days = DEFAULT_TELEMETRY_DAYS,
-  errors = [],
-} = {}) {
+function appendProjectBodyMarkdown(
+  lines,
+  {
+    ga4 = null,
+    gsc = null,
+    gate = null,
+    propertyId = "",
+    errors = [],
+    ga4EnvVar = "SPECMATRIX_GA4_PROPERTY_ID",
+    gscEnvVar = "SPECMATRIX_GSC_SITE_URL",
+    kpiDocRef = "docs/05-RISK-AND-KPI-AUDIT.md",
+  }
+) {
   const effectiveGate = gate || evaluateKpiGate({ ga4, gsc });
-  const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-  const lines = [];
+  const pendingCount = toNonNegativeInt(gsc?.sitemapTotals?.pendingCount, 0);
+  const pendingDetail = pendingCount > 0 ? ` / 대기 중(Pending) ${fmtInt(pendingCount)}` : "";
 
-  lines.push("# SpecMatrix Global — 헤드리스 텔레메트리 리포트");
-  lines.push("");
-  lines.push("| 항목 | 값 |");
-  lines.push("| :--- | :--- |");
-  lines.push(`| **대상 사이트 (GSC)** | \`${escapeCell(siteUrl || DEFAULT_GSC_SITE_URL)}\` |`);
-  lines.push(`| **GA4 속성 ID** | \`${escapeCell(propertyId || "미설정")}\` |`);
-  lines.push(
-    `| **조회 기간** | GA4 최근 ${fmtInt(ga4?.days ?? days)}일 · GSC 최근 ${fmtInt(gsc?.days ?? DEFAULT_GSC_DAYS)}일 |`
-  );
-  lines.push(`| **생성 시각 (UTC)** | \`${nowIso}\` |`);
-  lines.push("");
-
-  lines.push("### KPI 게이트 판정 (`docs/05-RISK-AND-KPI-AUDIT.md`)");
+  const kpiHeading = kpiDocRef ? `### KPI 게이트 판정 (\`${kpiDocRef}\`)` : "### KPI 게이트 판정";
+  lines.push(kpiHeading);
   lines.push("");
   lines.push("| 지표 | 현재 수치 | 기준선 |");
   lines.push("| :--- | :---: | :--- |");
@@ -1012,7 +1045,7 @@ export function formatMarkdownReport({
     `| **파일럿 게이트 판정** | **${escapeCell(effectiveGate.verdict)}** | 21일차 색인율 >=80% GO · 50–79% WAIT · <50% FREEZE |`
   );
   lines.push(
-    `| **GSC 색인율** | ${fmtPct(effectiveGate.indexRatePct)} | 제출 ${fmtInt(gsc?.sitemapTotals?.submitted ?? gsc?.submittedUrls)} / 색인 ${fmtInt(gsc?.sitemapTotals?.indexed ?? gsc?.indexedUrls)} |`
+    `| **GSC 색인율** | ${fmtPct(effectiveGate.indexRatePct)} | 제출 ${fmtInt(gsc?.sitemapTotals?.submitted ?? gsc?.submittedUrls)} / 색인 ${fmtInt(gsc?.sitemapTotals?.indexed ?? gsc?.indexedUrls)}${pendingDetail} |`
   );
   lines.push(
     `| **월간 추정 PV (30일 환산)** | ${fmtInt(effectiveGate.monthlyProjectedPv)} | 1개월차 기본 8,000 · 6개월차 Go >=100,000 |`
@@ -1039,7 +1072,16 @@ export function formatMarkdownReport({
   lines.push("### GA4 트래픽 요약");
   lines.push("");
   if (!ga4) {
-    lines.push("GA4 데이터가 수집되지 않았습니다. `SPECMATRIX_GA4_PROPERTY_ID`와 뷰어 권한을 확인하세요.");
+    const hasGa4Error = Array.isArray(errors) && errors.some((msg) => /^GA4:/i.test(String(msg)));
+    if (!propertyId && !hasGa4Error) {
+      lines.push(
+        `GA4 데이터가 수집되지 않았습니다(\`${ga4EnvVar}\` 미설정으로 건너뜀). 필요 시 환경변수 또는 \`--property <id>\`를 지정하세요.`
+      );
+    } else {
+      lines.push(
+        `GA4 데이터가 수집되지 않았습니다. \`${ga4EnvVar}\`와 뷰어 권한을 확인하세요.`
+      );
+    }
     lines.push("");
   } else {
     lines.push("| 활성 사용자 | 페이지뷰 (PV) | 세션 | 전체 이벤트 | 주요 이벤트 | 제휴 클릭 (`affiliate_click`) |");
@@ -1092,24 +1134,27 @@ export function formatMarkdownReport({
   lines.push("### Google Search Console (GSC) 요약");
   lines.push("");
   if (!gsc) {
-    lines.push("GSC 데이터가 수집되지 않았습니다. `SPECMATRIX_GSC_SITE_URL`과 사용자 권한을 확인하세요.");
+    lines.push(`GSC 데이터가 수집되지 않았습니다. \`${gscEnvVar}\`와 사용자 권한을 확인하세요.`);
     lines.push("");
   } else {
-    lines.push("| 클릭수 | 노출수 | 평균 CTR | 평균 게재순위 | 사이트맵 수 | 제출 URL | 색인 URL |");
-    lines.push("| :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
     lines.push(
-      `| ${fmtInt(gsc.totals?.clicks)} | ${fmtInt(gsc.totals?.impressions)} | ${fmtRatioPct(gsc.totals?.ctr)} | ${fmtDecimal(gsc.totals?.position, 1)} | ${fmtInt(gsc.sitemapTotals?.count)} | ${fmtInt(gsc.sitemapTotals?.submitted)} | ${fmtInt(gsc.sitemapTotals?.indexed)} |`
+      "| 클릭수 | 노출수 | 평균 CTR | 평균 게재순위 | 사이트맵 수 | 대기 중(Pending) | 제출 URL | 색인 URL |"
+    );
+    lines.push("| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
+    lines.push(
+      `| ${fmtInt(gsc.totals?.clicks)} | ${fmtInt(gsc.totals?.impressions)} | ${fmtRatioPct(gsc.totals?.ctr)} | ${fmtDecimal(gsc.totals?.position, 1)} | ${fmtInt(gsc.sitemapTotals?.count)} | ${fmtInt(pendingCount)} | ${fmtInt(gsc.sitemapTotals?.submitted)} | ${fmtInt(gsc.sitemapTotals?.indexed)} |`
     );
     lines.push("");
 
     if (Array.isArray(gsc.sitemaps) && gsc.sitemaps.length > 0) {
       lines.push("#### 사이트맵 현황");
       lines.push("");
-      lines.push("| 사이트맵 | 제출 | 색인 | 경고 | 오류 | 최종 다운로드 |");
-      lines.push("| :--- | :---: | :---: | :---: | :---: | :--- |");
+      lines.push("| 사이트맵 | 상태 | 제출 | 색인 | 경고 | 오류 | 최종 다운로드 |");
+      lines.push("| :--- | :---: | :---: | :---: | :---: | :---: | :--- |");
       for (const sm of gsc.sitemaps) {
+        const statusLabel = sm.isPending ? "Pending" : "처리 완료";
         lines.push(
-          `| \`${escapeCell(sm.path)}\` | ${fmtInt(sm.submitted)} | ${fmtInt(sm.indexed)} | ${fmtInt(sm.warnings)} | ${fmtInt(sm.errors)} | ${escapeCell(sm.lastDownloaded || "N/A")} |`
+          `| \`${escapeCell(sm.path)}\` | ${statusLabel} | ${fmtInt(sm.submitted)} | ${fmtInt(sm.indexed)} | ${fmtInt(sm.warnings)} | ${fmtInt(sm.errors)} | ${escapeCell(sm.lastDownloaded || "N/A")} |`
         );
       }
       lines.push("");
@@ -1150,22 +1195,338 @@ export function formatMarkdownReport({
       lines.push(`| **검사 URL** | \`${escapeCell(ui.inspectionUrl)}\` |`);
       lines.push(`| **판정 (verdict)** | ${escapeCell(ui.verdict)} |`);
       lines.push(`| **색인 상태 (coverageState)** | ${escapeCell(ui.coverageState)} |`);
-      lines.push(`| **robots.txt / 색인 허용** | ${escapeCell(ui.robotsTxtState || "N/A")} / ${escapeCell(ui.indexingState || "N/A")} |`);
+      lines.push(
+        `| **robots.txt / 색인 허용** | ${escapeCell(ui.robotsTxtState || "N/A")} / ${escapeCell(ui.indexingState || "N/A")} |`
+      );
       lines.push(`| **최근 크롤링 시각** | ${escapeCell(ui.lastCrawlTime || "N/A")} |`);
       lines.push(`| **Google 선택 표준 URL** | \`${escapeCell(ui.googleCanonical || "N/A")}\` |`);
       lines.push("");
     }
   }
+}
+
+/**
+ * 8. Formats a crisp Korean Markdown telemetry report with KPI verdict and tables.
+ */
+export function formatMarkdownReport({
+  ga4 = null,
+  gsc = null,
+  gate = null,
+  siteUrl = DEFAULT_GSC_SITE_URL,
+  pathPrefix = "",
+  propertyId = "",
+  days = DEFAULT_TELEMETRY_DAYS,
+  errors = [],
+} = {}) {
+  const effectiveGate = gate || evaluateKpiGate({ ga4, gsc });
+  const effectivePathPrefix = String(pathPrefix || gsc?.pathPrefix || "").trim();
+  const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  const lines = [];
+
+  lines.push("# SpecMatrix Global — 헤드리스 텔레메트리 리포트");
+  lines.push("");
+  lines.push("| 항목 | 값 |");
+  lines.push("| :--- | :--- |");
+  lines.push(`| **대상 사이트 (GSC)** | \`${escapeCell(siteUrl || DEFAULT_GSC_SITE_URL)}\` |`);
+  if (effectivePathPrefix) {
+    lines.push(`| **GSC 경로 필터** | \`${escapeCell(effectivePathPrefix)}\` |`);
+  }
+  lines.push(`| **GA4 속성 ID** | \`${escapeCell(propertyId || "미설정")}\` |`);
+  lines.push(
+    `| **조회 기간** | GA4 최근 ${fmtInt(ga4?.days ?? days)}일 · GSC 최근 ${fmtInt(gsc?.days ?? DEFAULT_GSC_DAYS)}일 |`
+  );
+  lines.push(`| **생성 시각 (UTC)** | \`${nowIso}\` |`);
+  lines.push("");
+
+  appendProjectBodyMarkdown(lines, {
+    ga4,
+    gsc,
+    gate: effectiveGate,
+    propertyId,
+    errors,
+  });
 
   lines.push("### 결론");
   lines.push("");
   if (effectiveGate.verdict === "GO") {
-    lines.push("파일럿 색인 목표(80% 이상)를 달성해 **GO** 판정입니다. 다음 단계(Scale 1) 확장을 진행할 수 있습니다.");
+    lines.push(
+      "파일럿 색인 목표(80% 이상)를 달성해 **GO** 판정입니다. 다음 단계(Scale 1) 확장을 진행할 수 있습니다."
+    );
   } else if (effectiveGate.verdict === "FREEZE") {
-    lines.push("21일차 색인율 50% 미만으로 **FREEZE** 판정입니다. 신규 대량 발행을 즉시 중단하고 미색인 URL 원인 보강을 우선 진행하세요.");
+    lines.push(
+      "21일차 색인율 50% 미만으로 **FREEZE** 판정입니다. 신규 대량 발행을 즉시 중단하고 미색인 URL 원인 보강을 우선 진행하세요."
+    );
   } else {
-    lines.push("현재 **WAIT** 판정입니다. 21일차 파일럿 관찰 또는 미색인 보강 루프를 완료한 뒤 재점검하세요.");
+    lines.push(
+      "현재 **WAIT** 판정입니다. 21일차 파일럿 관찰 또는 미색인 보강 루프를 완료한 뒤 재점검하세요."
+    );
   }
+
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * 9. Resolves multi-project portfolio targets for --all mode
+ *    (SpecMatrix Global + Pin2Pin Global).
+ */
+export function resolvePortfolioProjects({ cwd = process.cwd(), env = process.env, cli = {} } = {}) {
+  const fileEnv = readTelemetryEnvFiles(cwd);
+  const config = loadTelemetryConfig({ cwd, env });
+  const pick = (keys) => pickEnvValue(env, fileEnv, keys);
+
+  const specPropertyId = cli.property !== undefined && cli.property !== null ? cli.property : config.ga4PropertyId;
+  const specSiteUrl = cli.site || config.gscSiteUrl;
+  const specPathPrefix =
+    cli.pathPrefix !== undefined && cli.pathPrefix !== null ? cli.pathPrefix : config.gscPathPrefix;
+  const specPilotDays =
+    cli.pilotDays ?? toNonNegativeInt(pick(["SPECMATRIX_PILOT_DAYS_ELAPSED"]), DEFAULT_PILOT_DAYS_ELAPSED);
+
+  const pin2pinSiteUrl = pick(["PIN2PIN_GSC_SITE_URL"]) || DEFAULT_PIN2PIN_GSC_SITE_URL;
+  const pin2pinPathPrefix = pick(["PIN2PIN_GSC_PATH_PREFIX"]) || "";
+  const rawPin2PinPropertyId = pick(["PIN2PIN_GA4_PROPERTY_ID"]).replace(/^properties\//i, "");
+  const pin2pinPropertyId = cli.property === "" ? "" : rawPin2PinPropertyId;
+  const pin2pinExpectedRaw = pick(["PIN2PIN_SITEMAP_EXPECTED_URLS"]);
+  const pin2pinSitemapExpectedUrls = pin2pinExpectedRaw ? toPositiveInt(pin2pinExpectedRaw, null) : null;
+  const pin2pinPilotDays =
+    cli.pilotDays ?? toNonNegativeInt(pick(["PIN2PIN_PILOT_DAYS_ELAPSED"]), specPilotDays);
+
+  return [
+    {
+      id: "specmatrix",
+      name: "SpecMatrix Global",
+      siteUrl: specSiteUrl,
+      pathPrefix: specPathPrefix,
+      propertyId: specPropertyId,
+      sitemapExpectedUrls: config.sitemapExpectedUrls,
+      pilotDaysElapsed: specPilotDays,
+      ga4EnvVar: "SPECMATRIX_GA4_PROPERTY_ID",
+      gscEnvVar: "SPECMATRIX_GSC_SITE_URL",
+      kpiDocRef: "docs/05-RISK-AND-KPI-AUDIT.md",
+    },
+    {
+      id: "pin2pin",
+      name: "Pin2Pin Global",
+      siteUrl: pin2pinSiteUrl,
+      pathPrefix: pin2pinPathPrefix,
+      propertyId: pin2pinPropertyId,
+      sitemapExpectedUrls: pin2pinSitemapExpectedUrls,
+      pilotDaysElapsed: pin2pinPilotDays,
+      ga4EnvVar: "PIN2PIN_GA4_PROPERTY_ID",
+      gscEnvVar: "PIN2PIN_GSC_SITE_URL",
+      kpiDocRef: null,
+    },
+  ];
+}
+
+/**
+ * 10. Fetches GA4 + GSC telemetry across multiple portfolio projects in parallel.
+ *     Projects with an empty propertyId cleanly skip GA4 with zero errors.
+ */
+export async function fetchPortfolioTelemetry({
+  accessToken,
+  projects = [],
+  ga4Days = DEFAULT_TELEMETRY_DAYS,
+  gscDays = DEFAULT_GSC_DAYS,
+  inspectUrl = null,
+  fetchImpl = fetch,
+  secrets = [],
+} = {}) {
+  const safeSecrets = [...secrets, accessToken].filter(Boolean);
+  const cleanInspect = typeof inspectUrl === "string" ? inspectUrl.trim() : "";
+
+  const matchedInspectId = cleanInspect
+    ? projects.find(
+        (p) =>
+          p.siteUrl &&
+          cleanInspect.startsWith(p.siteUrl) &&
+          (!p.pathPrefix || cleanInspect.includes(p.pathPrefix))
+      )?.id || projects[0]?.id || null
+    : null;
+
+  return Promise.all(
+    projects.map(async (project) => {
+      const projectErrors = [];
+      let ga4 = null;
+      let gsc = null;
+
+      const tasks = [];
+      if (project.propertyId) {
+        tasks.push(
+          fetchGa4Summary({
+            accessToken,
+            propertyId: project.propertyId,
+            days: ga4Days,
+            fetchImpl,
+          })
+            .then((res) => {
+              ga4 = res;
+            })
+            .catch((err) => {
+              projectErrors.push(`GA4: ${sanitizeSecretText(err.message, safeSecrets)}`);
+            })
+        );
+      }
+
+      if (project.siteUrl) {
+        const projectInspect = matchedInspectId === project.id ? cleanInspect : null;
+        tasks.push(
+          fetchGscSummary({
+            accessToken,
+            siteUrl: project.siteUrl,
+            days: gscDays,
+            inspectUrl: projectInspect,
+            pathPrefix: project.pathPrefix || "",
+            fetchImpl,
+          })
+            .then((res) => {
+              gsc = res;
+            })
+            .catch((err) => {
+              projectErrors.push(`GSC: ${sanitizeSecretText(err.message, safeSecrets)}`);
+            })
+        );
+      }
+
+      await Promise.all(tasks);
+
+      const gate = evaluateKpiGate({
+        ga4,
+        gsc,
+        submittedUrls: project.sitemapExpectedUrls,
+        pilotDaysElapsed: project.pilotDaysElapsed,
+      });
+
+      return {
+        ...project,
+        ga4,
+        gsc,
+        gate,
+        errors: projectErrors,
+      };
+    })
+  );
+}
+
+/**
+ * 11. Formats a combined multi-project portfolio comparison table + per-project sections.
+ */
+export function formatPortfolioMarkdownReport({
+  projects = [],
+  ga4Days = DEFAULT_TELEMETRY_DAYS,
+  gscDays = DEFAULT_GSC_DAYS,
+} = {}) {
+  const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  const lines = [];
+  const names = projects.map((p) => p.name || p.id).join(", ");
+
+  lines.push("# 포트폴리오 통합 — 헤드리스 텔레메트리 리포트");
+  lines.push("");
+  lines.push("| 항목 | 값 |");
+  lines.push("| :--- | :--- |");
+  lines.push(`| **대상 프로젝트** | ${escapeCell(names || "없음")} |`);
+  lines.push(`| **조회 기간** | GA4 최근 ${fmtInt(ga4Days)}일 · GSC 최근 ${fmtInt(gscDays)}일 |`);
+  lines.push(`| **생성 시각 (UTC)** | \`${nowIso}\` |`);
+  lines.push("");
+
+  lines.push("### 포트폴리오 비교 요약");
+  lines.push("");
+  lines.push(
+    "| 프로젝트 | 게이트 판정 | GA4 PV | 활성 사용자 | 오가닉 비중 | GSC 클릭 | GSC 노출 | 평균 CTR | 평균 순위 | 사이트맵 (제출/색인/Pending) | 상태 |"
+  );
+  lines.push("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
+
+  let totalGa4Pv = 0;
+  let ga4ConnectedCount = 0;
+  let totalGscClicks = 0;
+  let totalGscImpressions = 0;
+  let totalSitemaps = 0;
+  let totalPendingSitemaps = 0;
+  let totalErrors = 0;
+
+  for (const p of projects) {
+    const gate = p.gate || evaluateKpiGate({ ga4: p.ga4, gsc: p.gsc, submittedUrls: p.sitemapExpectedUrls });
+    const hasGa4 = Boolean(p.ga4);
+    if (hasGa4) {
+      ga4ConnectedCount += 1;
+      totalGa4Pv += toFiniteNumber(p.ga4.totals?.screenPageViews, 0);
+    }
+
+    const gscClicks = p.gsc ? toFiniteNumber(p.gsc.totals?.clicks, 0) : null;
+    const gscImpressions = p.gsc ? toFiniteNumber(p.gsc.totals?.impressions, 0) : null;
+    if (gscClicks !== null) totalGscClicks += gscClicks;
+    if (gscImpressions !== null) totalGscImpressions += gscImpressions;
+
+    const smCount = toNonNegativeInt(p.gsc?.sitemapTotals?.count, 0);
+    const smPending = toNonNegativeInt(p.gsc?.sitemapTotals?.pendingCount, 0);
+    totalSitemaps += smCount;
+    totalPendingSitemaps += smPending;
+
+    const errCount = Array.isArray(p.errors) ? p.errors.length : 0;
+    totalErrors += errCount;
+
+    const ga4PvCell = hasGa4 ? fmtInt(p.ga4.totals?.screenPageViews) : !p.propertyId ? "미설정" : "N/A";
+    const ga4UsersCell = hasGa4 ? fmtInt(p.ga4.totals?.activeUsers) : !p.propertyId ? "미설정" : "N/A";
+    const organicCell = hasGa4 ? fmtPct(gate.organicSharePct) : !p.propertyId ? "미설정" : "N/A";
+    const sitemapCell = p.gsc
+      ? `${fmtInt(p.gsc.sitemapTotals?.submitted)} / ${fmtInt(p.gsc.sitemapTotals?.indexed)} / ${fmtInt(smPending)}`
+      : "N/A";
+    const statusCell = errCount > 0 ? `오류 ${errCount}건` : "정상";
+
+    lines.push(
+      `| **${escapeCell(p.name || p.id)}** | **${escapeCell(gate.verdict)}** | ${ga4PvCell} | ${ga4UsersCell} | ${organicCell} | ${fmtInt(gscClicks)} | ${fmtInt(gscImpressions)} | ${fmtRatioPct(p.gsc?.totals?.ctr)} | ${fmtDecimal(p.gsc?.totals?.position, 1)} | ${sitemapCell} | ${statusCell} |`
+    );
+  }
+  lines.push("");
+
+  lines.push(
+    `- **통합 GSC 합계** – 클릭 ${fmtInt(totalGscClicks)}회 · 노출 ${fmtInt(totalGscImpressions)}회 · 등록 사이트맵 ${fmtInt(totalSitemaps)}건 (대기 중 ${fmtInt(totalPendingSitemaps)}건).`
+  );
+  lines.push(
+    `- **통합 GA4 합계** – 연동 프로젝트 ${fmtInt(ga4ConnectedCount)}/${fmtInt(projects.length)}개 · 합산 페이지뷰 ${fmtInt(totalGa4Pv)}회.`
+  );
+  lines.push(`- **수집 오류 합계** – ${fmtInt(totalErrors)}건.`);
+  lines.push("");
+
+  for (const p of projects) {
+    const gate = p.gate || evaluateKpiGate({ ga4: p.ga4, gsc: p.gsc, submittedUrls: p.sitemapExpectedUrls });
+    const effectivePathPrefix = String(p.pathPrefix || p.gsc?.pathPrefix || "").trim();
+
+    lines.push("---");
+    lines.push("");
+    lines.push(`## ${escapeCell(p.name || p.id)}`);
+    lines.push("");
+    lines.push("| 항목 | 값 |");
+    lines.push("| :--- | :--- |");
+    lines.push(`| **대상 사이트 (GSC)** | \`${escapeCell(p.siteUrl || "미설정")}\` |`);
+    if (effectivePathPrefix) {
+      lines.push(`| **GSC 경로 필터** | \`${escapeCell(effectivePathPrefix)}\` |`);
+    }
+    lines.push(`| **GA4 속성 ID** | \`${escapeCell(p.propertyId || "미설정")}\` |`);
+    lines.push("");
+
+    appendProjectBodyMarkdown(lines, {
+      ga4: p.ga4 || null,
+      gsc: p.gsc || null,
+      gate,
+      propertyId: p.propertyId || "",
+      errors: p.errors || [],
+      ga4EnvVar: p.ga4EnvVar || "SPECMATRIX_GA4_PROPERTY_ID",
+      gscEnvVar: p.gscEnvVar || "SPECMATRIX_GSC_SITE_URL",
+      kpiDocRef: p.kpiDocRef ?? null,
+    });
+  }
+
+  lines.push("### 결론");
+  lines.push("");
+  const verdictSummary = projects
+    .map((p) => {
+      const gate = p.gate || evaluateKpiGate({ ga4: p.ga4, gsc: p.gsc, submittedUrls: p.sitemapExpectedUrls });
+      return `${p.name || p.id}: **${gate.verdict}**`;
+    })
+    .join(" · ");
+  lines.push(
+    `포트폴리오 ${projects.length}개 프로젝트 점검 완료(${verdictSummary || "대상 없음"}, 수집 오류 ${totalErrors}건).`
+  );
 
   return `${lines.join("\n")}\n`;
 }
@@ -1175,6 +1536,7 @@ export function formatMarkdownReport({
  */
 export function parseCliArgs(argv = process.argv.slice(2)) {
   const args = {
+    all: false,
     doctor: false,
     strict: false,
     help: false,
@@ -1183,6 +1545,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     pilotDays: null,
     property: null,
     site: null,
+    pathPrefix: null,
     inspect: null,
     out: null,
   };
@@ -1199,7 +1562,8 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
       throw new Error(`Missing value for ${flagName}`);
     };
 
-    if (token === "--doctor") args.doctor = true;
+    if (token === "--all") args.all = true;
+    else if (token === "--doctor") args.doctor = true;
     else if (token === "--strict") args.strict = true;
     else if (token === "--help" || token === "-h") args.help = true;
     else if (token === "--json") args.json = true;
@@ -1208,9 +1572,16 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     } else if (token === "--pilot-days" || token.startsWith("--pilot-days=")) {
       args.pilotDays = toNonNegativeInt(readValue("--pilot-days"), null);
     } else if (token === "--property" || token.startsWith("--property=")) {
-      args.property = readValue("--property").trim().replace(/^properties\//i, "");
+      const rawProperty = readValue("--property").trim();
+      args.property =
+        rawProperty === "" || rawProperty.toLowerCase() === "none"
+          ? ""
+          : rawProperty.replace(/^properties\//i, "");
     } else if (token === "--site" || token.startsWith("--site=")) {
       args.site = readValue("--site").trim();
+    } else if (token === "--path-prefix" || token.startsWith("--path-prefix=")) {
+      const rawPrefix = readValue("--path-prefix").trim();
+      args.pathPrefix = rawPrefix === "" || rawPrefix.toLowerCase() === "none" ? "" : rawPrefix;
     } else if (token === "--inspect" || token.startsWith("--inspect=")) {
       args.inspect = readValue("--inspect").trim();
     } else if (token === "--out" || token.startsWith("--out=")) {
@@ -1338,10 +1709,13 @@ export function runDoctorCheck({ cwd = process.cwd(), env = process.env, config 
   }
 
   const gscOk = Boolean(cfg.gscSiteUrl);
+  const gscPathPrefix = cfg.gscPathPrefix || "";
   checks.push({
     name: "gsc_site_url",
     status: gscOk ? "OK" : "MISSING",
-    detail: gscOk ? `Configured: ${cfg.gscSiteUrl}` : "SPECMATRIX_GSC_SITE_URL is not set",
+    detail: gscOk
+      ? `Configured: ${cfg.gscSiteUrl}${gscPathPrefix ? ` (pathPrefix=${gscPathPrefix})` : ""}`
+      : "SPECMATRIX_GSC_SITE_URL is not set",
   });
 
   const ready = keyOk && (ga4Ok || gscOk);
@@ -1352,6 +1726,7 @@ export function runDoctorCheck({ cwd = process.cwd(), env = process.env, config 
       hasKeyPath: Boolean(cfg.keyPath),
       hasGa4PropertyId: Boolean(cfg.ga4PropertyId),
       gscSiteUrl: cfg.gscSiteUrl,
+      gscPathPrefix,
       days: cfg.days,
       sitemapExpectedUrls: cfg.sitemapExpectedUrls,
     },
@@ -1391,11 +1766,13 @@ function printUsage() {
       "Usage: node ops/telemetry-report.mjs [options]",
       "",
       "Options:",
+      "  --all                Fetch combined multi-project portfolio report (SpecMatrix + Pin2Pin)",
       "  --doctor             Verify env vars and service account JSON without printing secrets",
       "  --days <n>           Lookback window in days (default: GA4 7d, GSC 28d)",
       "  --pilot-days <n>     Pilot days elapsed for 21-day KPI gate (default: 10)",
-      "  --property <id>      Override SPECMATRIX_GA4_PROPERTY_ID (numeric GA4 property ID)",
+      "  --property <id>      Override SPECMATRIX_GA4_PROPERTY_ID (pass '' or 'none' to skip GA4)",
       "  --site <url>         Override SPECMATRIX_GSC_SITE_URL",
+      "  --path-prefix <pfx>  Override SPECMATRIX_GSC_PATH_PREFIX (e.g. /specmatrix-global/; '' or 'none' to clear)",
       "  --inspect <url>      Inspect a specific URL via GSC URL Inspection API",
       "  --json               Output structured JSON instead of Markdown",
       "  --out <path>         Write report output to a file path",
@@ -1415,8 +1792,9 @@ async function runCli(argv = process.argv.slice(2), { cwd = process.cwd(), env =
 
   const fileEnv = readTelemetryEnvFiles(cwd);
   const config = loadTelemetryConfig({ cwd, env });
-  const propertyId = cli.property || config.ga4PropertyId;
+  const propertyId = cli.property !== null ? cli.property : config.ga4PropertyId;
   const siteUrl = cli.site || config.gscSiteUrl;
+  const pathPrefix = cli.pathPrefix !== null ? cli.pathPrefix : config.gscPathPrefix;
   const ga4Days = cli.days ?? config.days;
   const gscDays = cli.days ?? DEFAULT_GSC_DAYS;
   const pilotDaysElapsed =
@@ -1430,7 +1808,13 @@ async function runCli(argv = process.argv.slice(2), { cwd = process.cwd(), env =
     const doctorResult = runDoctorCheck({
       cwd,
       env,
-      config: { ...config, ga4PropertyId: propertyId, gscSiteUrl: siteUrl, days: ga4Days },
+      config: {
+        ...config,
+        ga4PropertyId: propertyId,
+        gscSiteUrl: siteUrl,
+        gscPathPrefix: pathPrefix,
+        days: ga4Days,
+      },
     });
     const output = cli.json
       ? `${JSON.stringify(doctorResult, null, 2)}\n`
@@ -1452,6 +1836,74 @@ async function runCli(argv = process.argv.slice(2), { cwd = process.cwd(), env =
   }
 
   const sa = loadServiceAccountFromFile(config.keyPath, cwd);
+
+  if (cli.all) {
+    const projects = resolvePortfolioProjects({ cwd, env, cli });
+    const scopes = [];
+    if (projects.some((p) => Boolean(p.propertyId))) scopes.push(GA4_READONLY_SCOPE);
+    if (projects.some((p) => Boolean(p.siteUrl))) scopes.push(GSC_READONLY_SCOPE);
+    if (scopes.length === 0) {
+      throw new Error(
+        "No GA4 property ID or GSC site URL is configured across portfolio projects. Configure .env.telemetry.local."
+      );
+    }
+
+    const accessToken = await exchangeJwtForAccessToken(sa, scopes);
+    const results = await fetchPortfolioTelemetry({
+      accessToken,
+      projects,
+      ga4Days,
+      gscDays,
+      inspectUrl: cli.inspect,
+      secrets: [sa.private_key],
+    });
+
+    const allErrors = results.flatMap((p) => p.errors.map((e) => `${p.name}: ${e}`));
+    const generatedAt = new Date().toISOString();
+    const output = cli.json
+      ? `${JSON.stringify(
+          {
+            mode: "portfolio",
+            generatedAt,
+            days: { ga4: ga4Days, gsc: gscDays },
+            projects: results.map((p) => ({
+              id: p.id,
+              name: p.name,
+              siteUrl: p.siteUrl,
+              pathPrefix: p.pathPrefix || null,
+              propertyId: p.propertyId || null,
+              ga4: p.ga4,
+              gsc: p.gsc,
+              gate: p.gate,
+              errors: p.errors,
+            })),
+            errors: allErrors,
+          },
+          null,
+          2
+        )}\n`
+      : formatPortfolioMarkdownReport({
+          projects: results,
+          ga4Days,
+          gscDays,
+        });
+
+    if (cli.out) {
+      const outPath = path.resolve(cwd, cli.out);
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      fs.writeFileSync(outPath, output, "utf8");
+      process.stdout.write(
+        `[telemetry] Wrote portfolio report to ${cli.out} (projects=${results.length}, errors=${allErrors.length})\n`
+      );
+    } else {
+      process.stdout.write(output);
+    }
+
+    const allFailed =
+      results.length > 0 && results.every((p) => p.ga4 === null && p.gsc === null && p.errors.length > 0);
+    return allFailed ? 1 : 0;
+  }
+
   const scopes = [];
   if (propertyId) scopes.push(GA4_READONLY_SCOPE);
   if (siteUrl) scopes.push(GSC_READONLY_SCOPE);
@@ -1480,7 +1932,13 @@ async function runCli(argv = process.argv.slice(2), { cwd = process.cwd(), env =
   }
   if (siteUrl) {
     tasks.push(
-      fetchGscSummary({ accessToken, siteUrl, days: gscDays, inspectUrl: cli.inspect })
+      fetchGscSummary({
+        accessToken,
+        siteUrl,
+        days: gscDays,
+        inspectUrl: cli.inspect,
+        pathPrefix,
+      })
         .then((res) => {
           gsc = res;
         })
@@ -1505,6 +1963,7 @@ async function runCli(argv = process.argv.slice(2), { cwd = process.cwd(), env =
         {
           generatedAt,
           siteUrl,
+          pathPrefix: pathPrefix || null,
           propertyId: propertyId || null,
           days: { ga4: ga4Days, gsc: gscDays },
           ga4,
@@ -1520,6 +1979,7 @@ async function runCli(argv = process.argv.slice(2), { cwd = process.cwd(), env =
         gsc,
         gate,
         siteUrl,
+        pathPrefix,
         propertyId,
         days: ga4Days,
         errors,

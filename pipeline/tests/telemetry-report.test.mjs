@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 
 import {
   DEFAULT_GSC_SITE_URL,
+  DEFAULT_GSC_PATH_PREFIX,
+  DEFAULT_PIN2PIN_GSC_SITE_URL,
   DEFAULT_TELEMETRY_DAYS,
   DEFAULT_SITEMAP_EXPECTED_URLS,
   OAUTH_TOKEN_URL,
@@ -22,6 +24,9 @@ import {
   fetchGscSummary,
   evaluateKpiGate,
   formatMarkdownReport,
+  resolvePortfolioProjects,
+  fetchPortfolioTelemetry,
+  formatPortfolioMarkdownReport,
   parseCliArgs,
   runDoctorCheck,
 } from "../../ops/telemetry-report.mjs";
@@ -39,10 +44,16 @@ function buildSanitizedChildEnv(overrides = {}) {
     "GOOGLE_APPLICATION_CREDENTIALS",
     "SPECMATRIX_GA4_PROPERTY_ID",
     "SPECMATRIX_GSC_SITE_URL",
+    "SPECMATRIX_GSC_PATH_PREFIX",
     "SPECMATRIX_TELEMETRY_DAYS",
     "SPECMATRIX_GA4_DAYS",
     "SPECMATRIX_SITEMAP_EXPECTED_URLS",
     "SPECMATRIX_PILOT_DAYS_ELAPSED",
+    "PIN2PIN_GSC_SITE_URL",
+    "PIN2PIN_GSC_PATH_PREFIX",
+    "PIN2PIN_GA4_PROPERTY_ID",
+    "PIN2PIN_SITEMAP_EXPECTED_URLS",
+    "PIN2PIN_PILOT_DAYS_ELAPSED",
   ];
   for (const key of keysToClear) {
     delete env[key];
@@ -132,6 +143,7 @@ describe("loadTelemetryConfig", () => {
       keyPath: "",
       ga4PropertyId: "",
       gscSiteUrl: DEFAULT_GSC_SITE_URL,
+      gscPathPrefix: DEFAULT_GSC_PATH_PREFIX,
       days: DEFAULT_TELEMETRY_DAYS,
       sitemapExpectedUrls: DEFAULT_SITEMAP_EXPECTED_URLS,
     });
@@ -148,6 +160,7 @@ describe("loadTelemetryConfig", () => {
         'GOOGLE_APPLICATION_CREDENTIALS="secrets/ops-sa.json"',
         "SPECMATRIX_GA4_PROPERTY_ID=properties/111111111",
         "SPECMATRIX_GSC_SITE_URL=https://ops.example.org/",
+        "SPECMATRIX_GSC_PATH_PREFIX=/ops-sub/",
         "SPECMATRIX_TELEMETRY_DAYS=14",
         "SPECMATRIX_SITEMAP_EXPECTED_URLS=300",
       ].join("\n"),
@@ -160,6 +173,7 @@ describe("loadTelemetryConfig", () => {
         "# Root local config overrides ops/",
         "SPECMATRIX_GCP_SA_KEY_PATH='secrets/root-sa.json'",
         "SPECMATRIX_GA4_PROPERTY_ID=properties/222222222 # strip prefix",
+        "SPECMATRIX_GSC_PATH_PREFIX=/specmatrix-global/",
         "SPECMATRIX_TELEMETRY_DAYS=21",
       ].join("\r\n"),
       "utf8"
@@ -170,6 +184,7 @@ describe("loadTelemetryConfig", () => {
     assert.equal(fromFiles.keyPath, "secrets/root-sa.json");
     assert.equal(fromFiles.ga4PropertyId, "222222222");
     assert.equal(fromFiles.gscSiteUrl, "https://ops.example.org/");
+    assert.equal(fromFiles.gscPathPrefix, "/specmatrix-global/");
     assert.equal(fromFiles.days, 21);
     assert.equal(fromFiles.sitemapExpectedUrls, 300);
 
@@ -180,6 +195,7 @@ describe("loadTelemetryConfig", () => {
         SPECMATRIX_GCP_SA_KEY_PATH: "secrets/env-override.json",
         SPECMATRIX_GA4_PROPERTY_ID: "PROPERTIES/999888777",
         SPECMATRIX_GSC_SITE_URL: "sc-domain:example.org",
+        SPECMATRIX_GSC_PATH_PREFIX: "/custom-prefix/",
         SPECMATRIX_TELEMETRY_DAYS: "30",
         SPECMATRIX_SITEMAP_EXPECTED_URLS: "512",
       },
@@ -187,6 +203,7 @@ describe("loadTelemetryConfig", () => {
     assert.equal(fromEnvOverride.keyPath, "secrets/env-override.json");
     assert.equal(fromEnvOverride.ga4PropertyId, "999888777");
     assert.equal(fromEnvOverride.gscSiteUrl, "sc-domain:example.org");
+    assert.equal(fromEnvOverride.gscPathPrefix, "/custom-prefix/");
     assert.equal(fromEnvOverride.days, 30);
     assert.equal(fromEnvOverride.sitemapExpectedUrls, 512);
 
@@ -764,10 +781,19 @@ describe("fetchGscSummary", () => {
 
     assert.equal(callsNoInspect.length, 4, "urlInspection must not be called when inspectUrl is omitted");
     assert.equal(summaryNoInspect.urlInspection, null);
+    assert.equal(summaryNoInspect.pathPrefix, null);
     assert.equal(summaryNoInspect.sitemapTotals.count, 3);
+    assert.equal(summaryNoInspect.sitemapTotals.pendingCount, 0);
     assert.equal(summaryNoInspect.submittedUrls, 257, "must not double-count sitemap-index + children");
     assert.equal(summaryNoInspect.indexedUrls, 212);
     assert.equal(summaryNoInspect.sitemapTotals.warnings, 1);
+    for (const call of callsNoInspect.filter((c) => c.url.endsWith("/searchAnalytics/query"))) {
+      assert.equal(
+        "dimensionFilterGroups" in call.body,
+        false,
+        "dimensionFilterGroups must not be attached when pathPrefix is empty"
+      );
+    }
     assert.deepEqual(summaryNoInspect.totals, {
       clicks: 312,
       impressions: 14820,
@@ -795,6 +821,120 @@ describe("fetchGscSummary", () => {
     assert.equal(summaryWithInspect.urlInspection.coverageState, "Submitted and indexed");
     assert.equal(summaryWithInspect.urlInspection.robotsTxtState, "ALLOWED");
     assert.equal(summaryWithInspect.urlInspection.googleCanonical, inspectTarget);
+  });
+
+  it("applies pathPrefix dimensionFilterGroups to all searchAnalytics calls, filters sitemaps, and counts pendingCount", async () => {
+    const rootSiteUrl = "https://kbu3986.github.io/";
+    const encodedRoot = encodeURIComponent(rootSiteUrl);
+    const prefix = "/specmatrix-global/";
+    const calls = [];
+
+    const mockRootFetch = async (url, options) => {
+      const parsedBody = options.body ? JSON.parse(options.body) : null;
+      calls.push({ url, method: options.method, body: parsedBody });
+
+      if (url.endsWith(`/sites/${encodedRoot}/sitemaps`)) {
+        return makeMockResponse({
+          json: {
+            sitemap: [
+              {
+                path: "https://kbu3986.github.io/specmatrix-global/sitemap-index.xml",
+                isSitemapsIndex: true,
+                isPending: true,
+                warnings: "0",
+                errors: "0",
+                contents: [{ type: "web", submitted: "257" }],
+              },
+              {
+                path: "https://kbu3986.github.io/specmatrix-global/sitemap-0.xml",
+                isSitemapsIndex: false,
+                isPending: false,
+                lastDownloaded: "2026-12-02T05:00:00Z",
+                warnings: "0",
+                errors: "0",
+                contents: [{ type: "web", submitted: "257", indexed: "88" }],
+              },
+              {
+                path: "https://kbu3986.github.io/pin2pin-global/sitemap.xml",
+                isSitemapsIndex: false,
+                isPending: true,
+                warnings: "2",
+                errors: "1",
+                contents: [{ type: "web", submitted: "999", indexed: "500" }],
+              },
+            ],
+          },
+        });
+      }
+
+      if (url.endsWith(`/sites/${encodedRoot}/searchAnalytics/query`)) {
+        if (!parsedBody.dimensions) {
+          return makeMockResponse({
+            json: { rows: [{ clicks: 19, impressions: 640, ctr: 0.02968, position: 8.5 }] },
+          });
+        }
+        if (parsedBody.dimensions[0] === "query") {
+          return makeMockResponse({
+            json: { rows: [{ keys: ["specmatrix wattcheck"], clicks: 11, impressions: 300, ctr: 0.0366, position: 6.2 }] },
+          });
+        }
+        if (parsedBody.dimensions[0] === "page") {
+          return makeMockResponse({
+            json: {
+              rows: [
+                {
+                  keys: ["https://kbu3986.github.io/specmatrix-global/en/"],
+                  clicks: 12,
+                  impressions: 350,
+                  ctr: 0.0342,
+                  position: 7.4,
+                },
+              ],
+            },
+          });
+        }
+      }
+
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const summary = await fetchGscSummary({
+      accessToken: "mock-gsc-root-token",
+      siteUrl: rootSiteUrl,
+      days: 28,
+      pathPrefix: prefix,
+      fetchImpl: mockRootFetch,
+    });
+
+    const analyticsCalls = calls.filter((c) => c.url.endsWith("/searchAnalytics/query"));
+    assert.equal(analyticsCalls.length, 3, "must make totals, query, and page searchAnalytics calls");
+    for (const call of analyticsCalls) {
+      assert.deepEqual(call.body.dimensionFilterGroups, [
+        {
+          filters: [
+            {
+              dimension: "page",
+              operator: "contains",
+              expression: prefix,
+            },
+          ],
+        },
+      ]);
+    }
+
+    assert.equal(summary.pathPrefix, prefix);
+    assert.equal(summary.sitemaps.length, 2, "must exclude pin2pin sitemap outside pathPrefix");
+    assert.equal(
+      summary.sitemaps.every((s) => s.path.includes(prefix)),
+      true
+    );
+    assert.equal(summary.sitemapTotals.count, 2);
+    assert.equal(summary.sitemapTotals.pendingCount, 1, "must count only pending sitemaps within pathPrefix");
+    assert.equal(summary.sitemapTotals.warnings, 0, "must exclude warnings from filtered-out sitemaps");
+    assert.equal(summary.sitemapTotals.errors, 0, "must exclude errors from filtered-out sitemaps");
+    assert.equal(summary.submittedUrls, 257);
+    assert.equal(summary.indexedUrls, 88);
+    assert.equal(summary.totals.clicks, 19);
   });
 
   it("throws actionable 403/404 errors on sitemaps check without leaking accessToken", async () => {
@@ -1069,6 +1209,287 @@ describe("formatMarkdownReport", () => {
     assert.match(md, /GA4 데이터가 수집되지 않았습니다/);
     assert.match(md, /GSC 데이터가 수집되지 않았습니다/);
   });
+
+  it("displays pathPrefix metadata and pendingCount status in markdown output", () => {
+    const gscWithPending = {
+      siteUrl: "https://kbu3986.github.io/",
+      pathPrefix: "/specmatrix-global/",
+      days: 28,
+      sitemapTotals: {
+        count: 2,
+        submitted: 257,
+        indexed: null,
+        hasIndexedCount: false,
+        pendingCount: 1,
+        warnings: 0,
+        errors: 0,
+      },
+      submittedUrls: 257,
+      indexedUrls: null,
+      totals: { clicks: 0, impressions: 12, ctr: 0, position: 19.5 },
+      sitemaps: [
+        {
+          path: "https://kbu3986.github.io/specmatrix-global/sitemap-index.xml",
+          isPending: true,
+          submitted: 257,
+          indexed: null,
+          warnings: 0,
+          errors: 0,
+          lastDownloaded: null,
+        },
+      ],
+      topQueries: [],
+      topPages: [],
+      urlInspection: null,
+    };
+
+    const gate = evaluateKpiGate({ ga4: null, gsc: gscWithPending, submittedUrls: 257, pilotDaysElapsed: 10 });
+    const md = formatMarkdownReport({
+      ga4: null,
+      gsc: gscWithPending,
+      gate,
+      siteUrl: "https://kbu3986.github.io/",
+      pathPrefix: "/specmatrix-global/",
+      propertyId: "",
+      days: 28,
+      errors: [],
+    });
+
+    assert.equal(FORBIDDEN_DISPLAY_RE.test(md), false);
+    assert.match(md, /\*\*GSC 경로 필터\*\* \| `\/specmatrix-global\/`/);
+    assert.match(md, /대기 중\(Pending\)/);
+    assert.match(md, /\| Pending \|/);
+    assert.match(md, /대기 중 사이트맵 1건/);
+    assert.match(md, /미설정으로 건너뜀/);
+  });
+});
+
+// =============================================================================
+// 5b. Multi-Project Portfolio Mode (--all)
+// =============================================================================
+
+describe("Portfolio multi-project telemetry (--all)", () => {
+  let tmpDir;
+
+  before(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "specmatrix-telemetry-portfolio-"));
+  });
+
+  after(() => {
+    if (tmpDir && fs.existsSync(tmpDir)) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves SpecMatrix Global + Pin2Pin Global projects and honors --property none", () => {
+    const workDir = path.join(tmpDir, "portfolio-resolve");
+    fs.mkdirSync(workDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(workDir, ".env.telemetry.local"),
+      [
+        "SPECMATRIX_GA4_PROPERTY_ID=333444555",
+        "SPECMATRIX_GSC_SITE_URL=https://kbu3986.github.io/",
+        "SPECMATRIX_GSC_PATH_PREFIX=/specmatrix-global/",
+      ].join("\n"),
+      "utf8"
+    );
+
+    const projects = resolvePortfolioProjects({ cwd: workDir, env: {}, cli: {} });
+    assert.equal(projects.length, 2);
+    assert.equal(projects[0].id, "specmatrix");
+    assert.equal(projects[0].name, "SpecMatrix Global");
+    assert.equal(projects[0].siteUrl, "https://kbu3986.github.io/");
+    assert.equal(projects[0].pathPrefix, "/specmatrix-global/");
+    assert.equal(projects[0].propertyId, "333444555");
+
+    assert.equal(projects[1].id, "pin2pin");
+    assert.equal(projects[1].name, "Pin2Pin Global");
+    assert.equal(projects[1].siteUrl, DEFAULT_PIN2PIN_GSC_SITE_URL);
+    assert.equal(projects[1].pathPrefix, "");
+    assert.equal(projects[1].propertyId, "", "Pin2Pin GA4 property should default to empty without error");
+
+    // Passing --property "" or none skips GA4 across portfolio without crashing
+    const skipped = resolvePortfolioProjects({
+      cwd: workDir,
+      env: { PIN2PIN_GA4_PROPERTY_ID: "987654321" },
+      cli: parseCliArgs(["--all", "--property", "none"]),
+    });
+    assert.equal(skipped[0].propertyId, "");
+    assert.equal(skipped[1].propertyId, "");
+  });
+
+  it("fetches both SpecMatrix (GA4 + path-filtered GSC) and Pin2Pin (GSC only when GA4 empty) with 0 errors and formats portfolio markdown", async () => {
+    const calls = [];
+    const rootSite = "https://kbu3986.github.io/";
+    const pinSite = DEFAULT_PIN2PIN_GSC_SITE_URL;
+    const encodedRoot = encodeURIComponent(rootSite);
+    const encodedPin = encodeURIComponent(pinSite);
+
+    const mockFetch = async (url, options) => {
+      const body = options.body ? JSON.parse(options.body) : null;
+      calls.push({ url, method: options.method, body });
+
+      if (url.includes("/properties/333444555:runReport")) {
+        const dim = body.dimensions?.[0]?.name || null;
+        if (!dim) {
+          return makeMockResponse({
+            json: {
+              metricHeaders: [
+                { name: "activeUsers" },
+                { name: "screenPageViews" },
+                { name: "sessions" },
+                { name: "eventCount" },
+                { name: "keyEvents" },
+              ],
+              rows: [{ metricValues: [{ value: "25" }, { value: "80" }, { value: "30" }, { value: "240" }, { value: "4" }] }],
+            },
+          });
+        }
+        if (dim === "sessionDefaultChannelGroup") {
+          return makeMockResponse({
+            json: {
+              metricHeaders: [{ name: "sessions" }, { name: "activeUsers" }, { name: "screenPageViews" }],
+              rows: [{ dimensionValues: [{ value: "Organic Search" }], metricValues: [{ value: "18" }, { value: "15" }, { value: "50" }] }],
+            },
+          });
+        }
+        return makeMockResponse({ json: { rows: [] } });
+      }
+
+      if (url.endsWith(`/sites/${encodedRoot}/sitemaps`)) {
+        return makeMockResponse({
+          json: {
+            sitemap: [
+              {
+                path: "https://kbu3986.github.io/specmatrix-global/sitemap-index.xml",
+                isSitemapsIndex: true,
+                isPending: true,
+                warnings: "0",
+                errors: "0",
+                contents: [{ type: "web", submitted: "257" }],
+              },
+              {
+                path: "https://kbu3986.github.io/pin2pin-global/sitemap.xml",
+                isSitemapsIndex: false,
+                isPending: false,
+                warnings: "0",
+                errors: "0",
+                contents: [{ type: "web", submitted: "42", indexed: "20" }],
+              },
+            ],
+          },
+        });
+      }
+
+      if (url.endsWith(`/sites/${encodedRoot}/searchAnalytics/query`)) {
+        assert.equal(body.dimensionFilterGroups?.[0]?.filters?.[0]?.expression, "/specmatrix-global/");
+        if (!body.dimensions) {
+          return makeMockResponse({
+            json: { rows: [{ clicks: 5, impressions: 150, ctr: 0.0333, position: 12.1 }] },
+          });
+        }
+        return makeMockResponse({ json: { rows: [] } });
+      }
+
+      if (url.endsWith(`/sites/${encodedPin}/sitemaps`)) {
+        return makeMockResponse({
+          json: {
+            sitemap: [
+              {
+                path: "https://kbu3986.github.io/pin2pin-global/sitemap.xml",
+                isSitemapsIndex: false,
+                isPending: false,
+                lastDownloaded: "2026-12-02T01:00:00Z",
+                warnings: "0",
+                errors: "0",
+                contents: [{ type: "web", submitted: "64", indexed: "52" }],
+              },
+            ],
+          },
+        });
+      }
+
+      if (url.endsWith(`/sites/${encodedPin}/searchAnalytics/query`)) {
+        assert.equal("dimensionFilterGroups" in body, false);
+        if (!body.dimensions) {
+          return makeMockResponse({
+            json: { rows: [{ clicks: 14, impressions: 420, ctr: 0.0333, position: 9.4 }] },
+          });
+        }
+        return makeMockResponse({ json: { rows: [] } });
+      }
+
+      throw new Error(`Unexpected portfolio fetch URL: ${url}`);
+    };
+
+    const projects = [
+      {
+        id: "specmatrix",
+        name: "SpecMatrix Global",
+        siteUrl: rootSite,
+        pathPrefix: "/specmatrix-global/",
+        propertyId: "333444555",
+        sitemapExpectedUrls: 257,
+        pilotDaysElapsed: 10,
+        ga4EnvVar: "SPECMATRIX_GA4_PROPERTY_ID",
+        gscEnvVar: "SPECMATRIX_GSC_SITE_URL",
+        kpiDocRef: "docs/05-RISK-AND-KPI-AUDIT.md",
+      },
+      {
+        id: "pin2pin",
+        name: "Pin2Pin Global",
+        siteUrl: pinSite,
+        pathPrefix: "",
+        propertyId: "",
+        sitemapExpectedUrls: null,
+        pilotDaysElapsed: 10,
+        ga4EnvVar: "PIN2PIN_GA4_PROPERTY_ID",
+        gscEnvVar: "PIN2PIN_GSC_SITE_URL",
+        kpiDocRef: null,
+      },
+    ];
+
+    const results = await fetchPortfolioTelemetry({
+      accessToken: "mock-portfolio-token",
+      projects,
+      ga4Days: 28,
+      gscDays: 28,
+      fetchImpl: mockFetch,
+    });
+
+    assert.equal(results.length, 2);
+    assert.deepEqual(results[0].errors, []);
+    assert.deepEqual(results[1].errors, []);
+
+    // SpecMatrix has GA4 + filtered GSC (with 1 pending sitemap)
+    assert.equal(results[0].ga4.totals.screenPageViews, 80);
+    assert.equal(results[0].gsc.sitemapTotals.count, 1);
+    assert.equal(results[0].gsc.sitemapTotals.pendingCount, 1);
+    assert.equal(results[0].gsc.totals.clicks, 5);
+    assert.equal(results[0].gate.verdict, "WAIT");
+
+    // Pin2Pin skipped GA4 cleanly without error and evaluated GO (52/64 = 81.3%)
+    assert.equal(results[1].ga4, null);
+    assert.equal(results[1].gsc.sitemapTotals.count, 1);
+    assert.equal(results[1].gsc.sitemapTotals.pendingCount, 0);
+    assert.equal(results[1].gsc.totals.clicks, 14);
+    assert.equal(results[1].gate.verdict, "GO");
+
+    const ga4Calls = calls.filter((c) => c.url.includes("analyticsdata.googleapis.com"));
+    assert.equal(ga4Calls.length, 5, "only SpecMatrix should invoke GA4 Data API");
+
+    const md = formatPortfolioMarkdownReport({ projects: results, ga4Days: 28, gscDays: 28 });
+    assert.equal(FORBIDDEN_DISPLAY_RE.test(md), false, "Portfolio markdown must not contain NaN/undefined");
+    assert.match(md, /# 포트폴리오 통합 — 헤드리스 텔레메트리 리포트/);
+    assert.match(md, /### 포트폴리오 비교 요약/);
+    assert.match(md, /\*\*SpecMatrix Global\*\*/);
+    assert.match(md, /\*\*Pin2Pin Global\*\*/);
+    assert.match(md, /## SpecMatrix Global/);
+    assert.match(md, /## Pin2Pin Global/);
+    assert.match(md, /미설정/);
+    assert.match(md, /대기 중\(Pending\)/);
+    assert.match(md, /수집 오류 0건/);
+  });
 });
 
 // =============================================================================
@@ -1095,8 +1516,9 @@ describe("CLI --doctor and parseCliArgs", () => {
     }
   });
 
-  it("parses CLI flags in both space-separated and equals forms", () => {
+  it("parses CLI flags in both space-separated and equals forms, including --all, --path-prefix, and --property empty/none", () => {
     const parsed = parseCliArgs([
+      "--all",
       "--doctor",
       "--strict",
       "--days",
@@ -1105,6 +1527,8 @@ describe("CLI --doctor and parseCliArgs", () => {
       "--property",
       "properties/555444333",
       "--site=https://example.org/",
+      "--path-prefix",
+      "/specmatrix-global/",
       "--inspect",
       "https://example.org/en/",
       "--json",
@@ -1113,6 +1537,7 @@ describe("CLI --doctor and parseCliArgs", () => {
     ]);
 
     assert.deepEqual(parsed, {
+      all: true,
       doctor: true,
       strict: true,
       help: false,
@@ -1121,11 +1546,21 @@ describe("CLI --doctor and parseCliArgs", () => {
       pilotDays: 21,
       property: "555444333",
       site: "https://example.org/",
+      pathPrefix: "/specmatrix-global/",
       inspect: "https://example.org/en/",
       out: "data/audit/telemetry-report.json",
     });
 
+    assert.equal(parseCliArgs(["--property", ""]).property, "");
+    assert.equal(parseCliArgs(["--property="]).property, "");
+    assert.equal(parseCliArgs(["--property", "none"]).property, "");
+    assert.equal(parseCliArgs(["--property=NONE"]).property, "");
+    assert.equal(parseCliArgs(["--path-prefix="]).pathPrefix, "");
+    assert.equal(parseCliArgs(["--path-prefix", "none"]).pathPrefix, "");
+    assert.equal(parseCliArgs(["--path-prefix=/sub/"]).pathPrefix, "/sub/");
+
     assert.throws(() => parseCliArgs(["--days"]), /Missing value for --days/);
+    assert.throws(() => parseCliArgs(["--path-prefix"]), /Missing value for --path-prefix/);
   });
 
   it("exits 0 cleanly on missing-config --doctor run without leaking secrets, and exits 1 with --strict", () => {
@@ -1282,7 +1717,56 @@ describe("CLI --doctor and parseCliArgs", () => {
     assert.deepEqual(gscEmpty.totals, { clicks: 0, impressions: 0, ctr: 0, position: 0 });
     assert.equal(gscEmpty.submittedUrls, 0);
     assert.equal(gscEmpty.indexedUrls, null);
+    assert.equal(gscEmpty.sitemapTotals.pendingCount, 0);
     assert.deepEqual(gscEmpty.topQueries, []);
     assert.deepEqual(gscEmpty.topPages, []);
+  });
+
+  it("allows --property none / '' to skip GA4 and forwards --path-prefix in --doctor --json", () => {
+    const cliDir = path.join(tmpDir, "cli-override");
+    fs.mkdirSync(cliDir, { recursive: true });
+    const keyFilePath = path.join(cliDir, "ephemeral-override-sa.json");
+    fs.writeFileSync(
+      keyFilePath,
+      JSON.stringify({
+        type: "service_account",
+        project_id: "example-proj",
+        client_email: "override-reader@example-proj.iam.gserviceaccount.com",
+        private_key: ephemeralPrivateKey,
+      }),
+      "utf8"
+    );
+
+    const res = spawnSync(
+      process.execPath,
+      [
+        TELEMETRY_CLI_PATH,
+        "--doctor",
+        "--json",
+        "--property",
+        "none",
+        "--site",
+        "https://kbu3986.github.io/",
+        "--path-prefix",
+        "/specmatrix-global/",
+      ],
+      {
+        cwd: cliDir,
+        env: buildSanitizedChildEnv({
+          SPECMATRIX_GCP_SA_KEY_PATH: keyFilePath,
+          SPECMATRIX_GA4_PROPERTY_ID: "321654987",
+        }),
+        encoding: "utf8",
+      }
+    );
+
+    assert.equal(res.status, 0, `Expected exit 0, got ${res.status}; stderr=${res.stderr}`);
+    const parsed = JSON.parse(res.stdout);
+    assert.equal(parsed.ready, true, "GSC + valid key must remain ready even when GA4 is skipped");
+    assert.equal(parsed.configSummary.hasGa4PropertyId, false);
+    assert.equal(parsed.configSummary.gscSiteUrl, "https://kbu3986.github.io/");
+    assert.equal(parsed.configSummary.gscPathPrefix, "/specmatrix-global/");
+    const gscCheck = parsed.checks.find((c) => c.name === "gsc_site_url");
+    assert.match(gscCheck.detail, /pathPrefix=\/specmatrix-global\//);
   });
 });

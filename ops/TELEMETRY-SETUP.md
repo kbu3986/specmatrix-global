@@ -26,7 +26,7 @@
 | 플랫폼 | 설정 위치 | 부여 권한 및 확인 값 |
 | :--- | :--- | :--- |
 | **GA4** | 관리(Admin) → 속성 액세스 관리(Property Access Management) | 서비스 계정 이메일에 **뷰어(Viewer)** 역할 부여. **관리 → 속성 세부정보**에서 **숫자 속성 ID**(예: `123456789`) 확인(`G-XXXXXXXX` 측정 ID 아님). |
-| **GSC** | 설정(Settings) → 사용자 및 권한(Users and permissions) | 서비스 계정 이메일을 **제한된 사용자(Restricted)** 또는 **전체 사용자(Full)**로 추가. 속성 식별자(`https://kbu3986.github.io/specmatrix-global/` 또는 `sc-domain:specmatrix.io`) 확인. |
+| **GSC** | 설정(Settings) → 사용자 및 권한(Users and permissions) | 서비스 계정 이메일을 **제한된 사용자(Restricted)** 또는 **전체 사용자(Full)**로 추가. 루트 속성(`https://kbu3986.github.io/`) 사용 시 `SPECMATRIX_GSC_PATH_PREFIX=/specmatrix-global/`로 하위 경로를 분리 조회할 수 있습니다(또는 개별 속성 / `sc-domain:specmatrix.io` 사용). |
 
 ---
 
@@ -41,16 +41,22 @@ SPECMATRIX_GCP_SA_KEY_PATH=~/secrets/gcp-telemetry-sa.json
 # GA4 숫자 속성 ID (G-XXXXXXXX 측정 ID가 아님)
 SPECMATRIX_GA4_PROPERTY_ID=123456789
 
-# GSC 인증 속성 URL (URL 접두어 끝 슬래시 포함 또는 sc-domain:<도메인>)
-SPECMATRIX_GSC_SITE_URL=https://kbu3986.github.io/specmatrix-global/
+# GSC 인증 속성 URL (루트 속성 + 경로 필터 또는 개별 하위 속성 / sc-domain:<도메인>)
+SPECMATRIX_GSC_SITE_URL=https://kbu3986.github.io/
+SPECMATRIX_GSC_PATH_PREFIX=/specmatrix-global/
 
 # 선택 항목 (기본값: GA4 7일, 사이트맵 기대 URL 257개, 파일럿 경과일 10일)
 SPECMATRIX_TELEMETRY_DAYS=7
 SPECMATRIX_SITEMAP_EXPECTED_URLS=257
 SPECMATRIX_PILOT_DAYS_ELAPSED=10
+
+# 선택 항목 (--all 포트폴리오 통합 모드용 Pin2Pin Global 설정)
+# PIN2PIN_GSC_SITE_URL=https://kbu3986.github.io/pin2pin-global/
+# PIN2PIN_GA4_PROPERTY_ID=987654321
 ```
 
-- 프로세스 환경변수(`SPECMATRIX_GCP_SA_KEY_PATH`, `GOOGLE_APPLICATION_CREDENTIALS`, `SPECMATRIX_GA4_PROPERTY_ID`, `SPECMATRIX_GSC_SITE_URL`)가 설정되어 있으면 `.env.telemetry.local`보다 우선 적용됩니다.
+- 프로세스 환경변수(`SPECMATRIX_GCP_SA_KEY_PATH`, `GOOGLE_APPLICATION_CREDENTIALS`, `SPECMATRIX_GA4_PROPERTY_ID`, `SPECMATRIX_GSC_SITE_URL`, `SPECMATRIX_GSC_PATH_PREFIX`, `PIN2PIN_GSC_SITE_URL`, `PIN2PIN_GA4_PROPERTY_ID`)가 설정되어 있으면 `.env.telemetry.local`보다 우선 적용됩니다.
+- `SPECMATRIX_GSC_PATH_PREFIX`를 지정하면 모든 GSC `searchAnalytics/query` 요청에 `page contains <prefix>` 필터가 적용되고 사이트맵 목록도 해당 경로가 포함된 항목만 집계됩니다.
 
 ---
 
@@ -63,21 +69,28 @@ npm run report:telemetry:doctor
 # 2. 기본 리포트 출력 (GA4 7일 + GSC 28일 + KPI 게이트 판정)
 npm run report:telemetry
 
-# 3. 옵션 지정 실행 (14일 조회, 특정 URL 색인 검사, JSON 저장)
-node ops/telemetry-report.mjs --days 14 --inspect https://kbu3986.github.io/specmatrix-global/en/
-node ops/telemetry-report.mjs --json --out data/audit/telemetry-report-latest.json
+# 3. 멀티 프로젝트 포트폴리오 통합 리포트 (SpecMatrix Global + Pin2Pin Global)
+npm run report:telemetry -- --all --days 28
 
-# 4. 헤드리스 텔레메트리 단위 테스트 실행
+# 4. 옵션 지정 실행 (경로 필터 지정, GA4 생략, URL 색인 검사, JSON 저장)
+node ops/telemetry-report.mjs --days 28 --path-prefix /specmatrix-global/
+node ops/telemetry-report.mjs --property none --days 28
+node ops/telemetry-report.mjs --days 14 --inspect https://kbu3986.github.io/specmatrix-global/en/
+node ops/telemetry-report.mjs --all --json --out data/audit/telemetry-report-latest.json
+
+# 5. 헤드리스 텔레메트리 단위 테스트 실행
 npm run test:telemetry
 ```
 
 | CLI 옵션 | 설명 |
 | :--- | :--- |
+| `--all` | `SpecMatrix Global` + `Pin2Pin Global` 통합 포트폴리오 비교표 및 프로젝트별 상세 리포트 출력 (`PIN2PIN_GA4_PROPERTY_ID` 미설정 시 오류 없이 GA4 생략) |
 | `--doctor` | 환경변수·키 파일 존재 여부 및 JSON 구조 점검(비밀 정보 미출력) |
 | `--days <n>` | 조회 기간(일) 지정 (기본값: GA4 7일, GSC 28일) |
 | `--pilot-days <n>` | 21일 파일럿 게이트 판정용 경과 일수 지정 (기본값: 10일) |
-| `--property <id>` | GA4 숫자 속성 ID 임시 덮어쓰기 |
+| `--property <id>` | GA4 숫자 속성 ID 임시 덮어쓰기 (`""` 또는 `none` 전달 시 GA4 수집 생략) |
 | `--site <url>` | GSC 속성 URL 임시 덮어쓰기 |
+| `--path-prefix <prefix>` | GSC 하위 경로 필터 임시 덮어쓰기(예: `/specmatrix-global/`; `""` 또는 `none` 전달 시 필터 해제) |
 | `--inspect <url>` | GSC URL Inspection API로 특정 페이지 색인 상태 추가 조회 |
 | `--json` | 마크다운 대신 구조화 JSON 출력 |
 | `--out <path>` | 리포트를 지정 경로 파일로 저장 (`data/audit/telemetry-report*.json`은 `.gitignore` 차단) |
