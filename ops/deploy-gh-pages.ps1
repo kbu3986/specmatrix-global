@@ -113,7 +113,7 @@ try {
     if (-not $SkipBuild) {
         $env:PUBLIC_SITE_URL = $LiveUrl
         $env:PUBLIC_BASE_PATH = $BasePath
-        Write-Host "[1/5] Running Stage 2 validation + pipeline tests + Astro 5 build + Stage 6 QA..." -ForegroundColor Yellow
+        Write-Host "[1/5] Running Stage 2 validation + pipeline/web tests + Astro 5 build + Stage 6 QA..." -ForegroundColor Yellow
         Invoke-NativeChecked -Command { npm run build:all } -ErrorMessage "npm run build:all failed"
     } else {
         $robotsPath = Join-Path $DistDir "robots.txt"
@@ -181,7 +181,7 @@ try {
             Invoke-NativeChecked -Command { git -c core.autocrlf=false init -q -b gh-pages }
             Invoke-NativeChecked -Command { git remote add origin $RemoteUrl }
             Invoke-NativeChecked -Command { git -c core.autocrlf=false add -A }
-            Invoke-NativeChecked -Command { git commit -q -m "deploy: SpecMatrix Global (4-Vertical + 5 Studios) ($(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))" }
+            Invoke-NativeChecked -Command { git commit -q -m "deploy: SpecMatrix Global (4-Vertical + 6 Studios + Telemetry Hub) ($(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))" }
             $PushedSha = (git rev-parse HEAD).Trim()
             Invoke-NativeChecked -Command { git push -q -u origin gh-pages --force } -ErrorMessage "Failed pushing gh-pages branch"
         } finally {
@@ -191,20 +191,31 @@ try {
         Remove-Item -Recurse -Force $PrevCloneDir -ErrorAction SilentlyContinue
         Remove-Item -Recurse -Force $TempDeployDir -ErrorAction SilentlyContinue
     }
+    Invoke-NativeQuiet { git fetch -q origin gh-pages } | Out-Null
 
-    # 5. Enable GitHub Pages on gh-pages + poll until EXACT commit SHA builds & responds direct 200 OK
-    Write-Host "[5/5] Enabling GitHub Pages & waiting for build ($($PushedSha.Substring(0,7)))..." -ForegroundColor Yellow
-    $pagesCheck = Invoke-NativeQuiet { gh api "repos/$Owner/$RepoName/pages" }
-    if ($pagesCheck -ne 0) {
+    # 5. Ensure GitHub Pages points to gh-pages + poll until EXACT commit SHA builds & responds direct 200 OK
+    Write-Host "[5/5] Verifying GitHub Pages config & waiting for build ($($PushedSha.Substring(0,7)))..." -ForegroundColor Yellow
+    $oldEapPages = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $pagesJson = gh api "repos/$Owner/$RepoName/pages" 2>$null
+    $pagesCheck = $LASTEXITCODE
+    $ErrorActionPreference = $oldEapPages
+    if ($pagesCheck -ne 0 -or -not $pagesJson) {
         Invoke-NativeChecked -Command {
             gh api "repos/$Owner/$RepoName/pages" -X POST -f "source[branch]=gh-pages" -f "source[path]=/"
         } -ErrorMessage "Failed enabling GitHub Pages"
     } else {
-        Invoke-NativeQuiet {
-            gh api "repos/$Owner/$RepoName/pages" -X PUT -f "source[branch]=gh-pages" -f "source[path]=/"
-        } | Out-Null
+        $pagesObj = $pagesJson | ConvertFrom-Json
+        if ($pagesObj.source.branch -ne "gh-pages" -or $pagesObj.source.path -ne "/") {
+            Invoke-NativeChecked -Command {
+                gh api "repos/$Owner/$RepoName/pages" -X PUT -f "source[branch]=gh-pages" -f "source[path]=/"
+            } -ErrorMessage "Failed updating GitHub Pages source to gh-pages"
+        }
     }
-    Invoke-NativeQuiet { gh api "repos/$Owner/$RepoName/pages/builds" -X POST } | Out-Null
+    # Avoid unconditional POST /pages/builds right after force-pushing gh-pages —
+    # pushing gh-pages already triggers a Pages build, and an immediate POST cancels the first run.
+    # Fall back to POST /pages/builds only if GitHub has not queued $PushedSha after 5 polls (~15s).
+    $fallbackTriggered = $false
 
     $maxAttempts = 45
     $builtConfirmed = $false
@@ -213,15 +224,24 @@ try {
     try {
         for ($i = 1; $i -le $maxAttempts; $i++) {
             $latestJson = gh api "repos/$Owner/$RepoName/pages/builds/latest" 2>$null
+            $seenPushedCommit = $false
             if ($LASTEXITCODE -eq 0 -and $latestJson) {
                 $buildObj = $latestJson | ConvertFrom-Json
-                if ($buildObj.commit -eq $PushedSha -and $buildObj.status -eq "built") {
-                    $builtConfirmed = $true
-                    break
+                if ($buildObj.commit -eq $PushedSha) {
+                    $seenPushedCommit = $true
+                    if ($buildObj.status -eq "built") {
+                        $builtConfirmed = $true
+                        break
+                    }
+                    if ($buildObj.status -eq "errored") {
+                        throw "GitHub Pages build errored for commit $($PushedSha.Substring(0,7)): $($buildObj.error.message)"
+                    }
                 }
-                if ($buildObj.commit -eq $PushedSha -and $buildObj.status -eq "errored") {
-                    throw "GitHub Pages build errored for commit $($PushedSha.Substring(0,7)): $($buildObj.error.message)"
-                }
+            }
+            if (-not $seenPushedCommit -and -not $fallbackTriggered -and $i -eq 5) {
+                Write-Host "  [fallback] Push-triggered build for $($PushedSha.Substring(0,7)) not yet visible; requesting Pages build via API..." -ForegroundColor DarkYellow
+                Invoke-NativeQuiet { gh api "repos/$Owner/$RepoName/pages/builds" -X POST } | Out-Null
+                $fallbackTriggered = $true
             }
             Write-Host "  [$i/$maxAttempts] GitHub Pages building commit $($PushedSha.Substring(0,7))..." -ForegroundColor DarkGray
             Start-Sleep -Seconds 3
@@ -251,6 +271,7 @@ try {
         "$LiveUrl/ko/tools/travel-power-kit/",
         "$LiveUrl/ko/tools/hometech-tco-studio/",
         "$LiveUrl/ko/tools/tire-pressure-guard/",
+        "$LiveUrl/ko/methodology/",
         "$LiveUrl/search-index.json",
         "$LiveUrl/og/og-default.png",
         "$LiveUrl/sitemap-index.xml",
