@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-02T09:04:40.852Z",
+  "generated_at": "2026-12-03T00:27:21.164Z",
   "overall_passed": true,
   "thresholds": {
     "minStructuredFields": 15,
@@ -15,7 +15,7 @@
     "items_passed": 72,
     "items_failed": 0,
     "avg_item_ig_score": 93.36,
-    "avg_item_computed_ig_score": 87.92,
+    "avg_item_computed_ig_score": 89.33,
     "vs_total": 31,
     "vs_passed": 31,
     "vs_failed": 0,
@@ -141,15 +141,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 88,
-      "computed_ig_score": 92,
+      "computed_ig_score": 94,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -167,15 +167,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 93,
-      "computed_ig_score": 89,
+      "computed_ig_score": 91,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -193,15 +193,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 91,
-      "computed_ig_score": 89,
+      "computed_ig_score": 91,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -219,15 +219,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 94,
-      "computed_ig_score": 89,
+      "computed_ig_score": 91,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -245,15 +245,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 91,
-      "computed_ig_score": 89,
+      "computed_ig_score": 91,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -271,15 +271,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 94,
-      "computed_ig_score": 89,
+      "computed_ig_score": 91,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -297,15 +297,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 91,
-      "computed_ig_score": 89,
+      "computed_ig_score": 91,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -323,15 +323,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 92,
-      "computed_ig_score": 92,
+      "computed_ig_score": 94,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -375,15 +375,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 92,
-      "computed_ig_score": 84,
+      "computed_ig_score": 86,
       "score_breakdown": {
         "quantitative_specs": 26,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -401,15 +401,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 93,
-      "computed_ig_score": 87,
+      "computed_ig_score": 89,
       "score_breakdown": {
         "quantitative_specs": 26,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -427,15 +427,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 95,
-      "computed_ig_score": 88,
+      "computed_ig_score": 90,
       "score_breakdown": {
         "quantitative_specs": 26,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -453,15 +453,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 94,
-      "computed_ig_score": 84,
+      "computed_ig_score": 86,
       "score_breakdown": {
         "quantitative_specs": 26,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -479,15 +479,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 94,
-      "computed_ig_score": 88,
+      "computed_ig_score": 90,
       "score_breakdown": {
         "quantitative_specs": 26,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -505,15 +505,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 92,
-      "computed_ig_score": 84,
+      "computed_ig_score": 86,
       "score_breakdown": {
         "quantitative_specs": 26,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -531,15 +531,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 95,
-      "computed_ig_score": 88,
+      "computed_ig_score": 90,
       "score_breakdown": {
         "quantitative_specs": 26,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -557,15 +557,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 93,
-      "computed_ig_score": 84,
+      "computed_ig_score": 86,
       "score_breakdown": {
         "quantitative_specs": 26,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -609,15 +609,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 92,
-      "computed_ig_score": 91,
+      "computed_ig_score": 93,
       "score_breakdown": {
         "quantitative_specs": 26,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -635,15 +635,15 @@
       "citations_count": 3,
       "tier1_citations_count": 2,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 96,
-      "computed_ig_score": 98,
+      "computed_ig_score": 100,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -661,15 +661,15 @@
       "citations_count": 3,
       "tier1_citations_count": 1,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 96,
-      "computed_ig_score": 95,
+      "computed_ig_score": 97,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 13,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -687,15 +687,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 93,
-      "computed_ig_score": 82,
+      "computed_ig_score": 84,
       "score_breakdown": {
         "quantitative_specs": 24,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -713,15 +713,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 94,
-      "computed_ig_score": 82,
+      "computed_ig_score": 84,
       "score_breakdown": {
         "quantitative_specs": 24,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -791,15 +791,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 91,
-      "computed_ig_score": 82,
+      "computed_ig_score": 84,
       "score_breakdown": {
         "quantitative_specs": 24,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -817,15 +817,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 93,
-      "computed_ig_score": 82,
+      "computed_ig_score": 84,
       "score_breakdown": {
         "quantitative_specs": 24,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -869,15 +869,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 94,
-      "computed_ig_score": 82,
+      "computed_ig_score": 84,
       "score_breakdown": {
         "quantitative_specs": 24,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -895,15 +895,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 91,
-      "computed_ig_score": 82,
+      "computed_ig_score": 84,
       "score_breakdown": {
         "quantitative_specs": 24,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -921,15 +921,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 94,
-      "computed_ig_score": 82,
+      "computed_ig_score": 84,
       "score_breakdown": {
         "quantitative_specs": 24,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -947,15 +947,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 92,
-      "computed_ig_score": 81,
+      "computed_ig_score": 83,
       "score_breakdown": {
         "quantitative_specs": 23,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1025,15 +1025,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 91,
-      "computed_ig_score": 84,
+      "computed_ig_score": 86,
       "score_breakdown": {
         "quantitative_specs": 23,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1051,15 +1051,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 95,
-      "computed_ig_score": 85,
+      "computed_ig_score": 87,
       "score_breakdown": {
         "quantitative_specs": 24,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1077,15 +1077,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 90,
-      "computed_ig_score": 81,
+      "computed_ig_score": 83,
       "score_breakdown": {
         "quantitative_specs": 23,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1181,15 +1181,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 96,
-      "computed_ig_score": 81,
+      "computed_ig_score": 83,
       "score_breakdown": {
         "quantitative_specs": 23,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1233,15 +1233,15 @@
       "citations_count": 3,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 92,
-      "computed_ig_score": 87,
+      "computed_ig_score": 89,
       "score_breakdown": {
         "quantitative_specs": 24,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1259,15 +1259,15 @@
       "citations_count": 3,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 93,
-      "computed_ig_score": 87,
+      "computed_ig_score": 89,
       "score_breakdown": {
         "quantitative_specs": 24,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1311,15 +1311,15 @@
       "citations_count": 3,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 96,
-      "computed_ig_score": 85,
+      "computed_ig_score": 87,
       "score_breakdown": {
         "quantitative_specs": 22,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1337,15 +1337,15 @@
       "citations_count": 3,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 94,
-      "computed_ig_score": 85,
+      "computed_ig_score": 87,
       "score_breakdown": {
         "quantitative_specs": 22,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1363,15 +1363,15 @@
       "citations_count": 3,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 95,
-      "computed_ig_score": 85,
+      "computed_ig_score": 87,
       "score_breakdown": {
         "quantitative_specs": 22,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1389,15 +1389,15 @@
       "citations_count": 3,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 93,
-      "computed_ig_score": 85,
+      "computed_ig_score": 87,
       "score_breakdown": {
         "quantitative_specs": 22,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1415,15 +1415,15 @@
       "citations_count": 3,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 93,
-      "computed_ig_score": 88,
+      "computed_ig_score": 90,
       "score_breakdown": {
         "quantitative_specs": 25,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1441,15 +1441,15 @@
       "citations_count": 3,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 95,
-      "computed_ig_score": 88,
+      "computed_ig_score": 90,
       "score_breakdown": {
         "quantitative_specs": 25,
         "derived_metrics": 21,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1467,15 +1467,15 @@
       "citations_count": 3,
       "tier1_citations_count": 2,
       "human_spot_checked": false,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 94,
-      "computed_ig_score": 82,
+      "computed_ig_score": 84,
       "score_breakdown": {
         "quantitative_specs": 22,
         "derived_metrics": 18,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 8
+        "localized_verification_signals": 10
       },
       "errors": []
     },
@@ -1597,15 +1597,15 @@
       "citations_count": 3,
       "tier1_citations_count": 3,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 95,
-      "computed_ig_score": 98,
+      "computed_ig_score": 100,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -1623,15 +1623,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 93,
-      "computed_ig_score": 96,
+      "computed_ig_score": 98,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -1649,15 +1649,15 @@
       "citations_count": 3,
       "tier1_citations_count": 3,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 94,
-      "computed_ig_score": 98,
+      "computed_ig_score": 100,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -1675,15 +1675,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 92,
-      "computed_ig_score": 96,
+      "computed_ig_score": 98,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -1701,15 +1701,15 @@
       "citations_count": 3,
       "tier1_citations_count": 3,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 96,
-      "computed_ig_score": 98,
+      "computed_ig_score": 100,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 16,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -1727,15 +1727,15 @@
       "citations_count": 2,
       "tier1_citations_count": 1,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 95,
-      "computed_ig_score": 93,
+      "computed_ig_score": 95,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 11,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -1753,15 +1753,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 94,
-      "computed_ig_score": 96,
+      "computed_ig_score": 98,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -1805,15 +1805,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 96,
-      "computed_ig_score": 96,
+      "computed_ig_score": 98,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -1831,15 +1831,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 95,
-      "computed_ig_score": 96,
+      "computed_ig_score": 98,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -1857,15 +1857,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 93,
-      "computed_ig_score": 96,
+      "computed_ig_score": 98,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     },
@@ -1883,15 +1883,15 @@
       "citations_count": 2,
       "tier1_citations_count": 2,
       "human_spot_checked": true,
-      "has_verified_asin": false,
+      "has_verified_asin": true,
       "declared_ig_score": 95,
-      "computed_ig_score": 96,
+      "computed_ig_score": 98,
       "score_breakdown": {
         "quantitative_specs": 28,
         "derived_metrics": 24,
         "real_world_caveats": 18,
         "citation_authority": 14,
-        "localized_verification_signals": 12
+        "localized_verification_signals": 14
       },
       "errors": []
     }

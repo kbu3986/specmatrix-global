@@ -3,7 +3,7 @@
 이 문서는 브라우저 로그인 없이 Node.js 22+ 표준 라이브러리만으로 Google Analytics 4(GA4)와 Google Search Console(GSC) 실측 데이터를 조회하고 `docs/05-RISK-AND-KPI-AUDIT.md` KPI 게이트(GO / WAIT / FREEZE)를 자동 판정하는 헤드리스 리포터(`ops/telemetry-report.mjs`) 설정 절차를 안내합니다.
 
 - **외부 의존성 0개** – Node.js 22+ 내장 `node:crypto`(RS256 JWT)와 `fetch`만 사용합니다.
-- **최소 권한 원칙** – 읽기 전용 스코프(`analytics.readonly`, `webmasters.readonly`)만 요청합니다.
+- **최소 권한 원칙** – 조회 리포트 및 `--audit` 모드는 읽기 전용 스코프(`analytics.readonly`, `webmasters.readonly`)만 요청하며, 구성 동기화(`--apply`) 실행 시에만 편집 스코프(`analytics.edit`, `webmasters`)를 요청합니다.
 - **공개 저장소 안전선** – 서비스 계정 키 파일과 `.env.telemetry.local`은 `.gitignore`로 차단되며 공개 저장소에 절대 커밋하지 않습니다.
 
 ---
@@ -11,9 +11,10 @@
 ## 1. GCP 서비스 계정 발급 및 API 활성화 (1회 설정)
 
 1. Google Cloud Console에서 프로젝트를 생성하거나 기존 프로젝트를 선택합니다.
-2. **API 및 서비스 → 라이브러리**에서 아래 2개 API를 활성화합니다.
-   - **Google Analytics Data API**
-   - **Google Search Console API**
+2. **API 및 서비스 → 라이브러리**에서 아래 API를 활성화합니다.
+   - **Google Analytics Data API** (리포트 조회)
+   - **Google Search Console API** (검색·사이트맵 조회 및 동기화)
+   - **Google Analytics Admin API** (`telemetry:audit` / `telemetry:sync-admin` 사용 시 필수)
 3. **IAM 및 관리자 → 서비스 계정**에서 새 서비스 계정을 생성합니다(예: `telemetry-reader@your-gcp-project.iam.gserviceaccount.com`). 별도 GCP 프로젝트 IAM 역할은 필요하지 않습니다.
 4. 생성한 서비스 계정의 **키(Keys) → 키 추가 → 새 키 만들기(JSON)**로 키 파일을 내려받고 저장소 외부의 안전한 경로에 보관합니다.
    - 권장 경로 예시: `~/secrets/gcp-telemetry-sa.json`
@@ -80,7 +81,27 @@ node ops/telemetry-report.mjs --all --json --out data/audit/telemetry-report-lat
 
 # 5. 헤드리스 텔레메트리 단위 테스트 실행
 npm run test:telemetry
+
+# 6. GA4 Admin & GSC 사이트맵 구성 드리프트 감사 (읽기 전용) 및 멱등 동기화
+npm run telemetry:audit
+npm run telemetry:audit -- --strict --json
+npm run telemetry:sync-admin -- --dry-run
+npm run telemetry:sync-admin
+npm run test:telemetry:admin
 ```
+
+### GA4 Admin & GSC 사이트맵 선언형 감사·동기화 (`ops/telemetry-admin.mjs`)
+
+`ops/telemetry-admin.mjs`는 **SpecMatrix Global**과 **Pin2Pin Global**의 GA4 데이터 보관 기간(`FOURTEEN_MONTHS`), 주요 이벤트(Key Events), 이벤트 범위 맞춤 측정기준(Custom Dimensions), GSC 사이트맵 등록 상태를 기준 상태와 비교하여 드리프트를 점검하고 누락 항목만 멱등하게 보정합니다.
+
+| 명령어 / 옵션 | 설명 | 필요 권한 |
+| :--- | :--- | :--- |
+| `npm run telemetry:audit` | 기본 읽기 전용 감사(`--audit`). 드리프트 요약 표 출력(드리프트 미발생 시 exit 0) | GA4 뷰어 + GSC 제한/전체 |
+| `npm run telemetry:audit -- --strict` | 드리프트 또는 API 오류 발견 시 비정상 종료(exit 1, CI/운영 게이트용) | GA4 뷰어 + GSC 제한/전체 |
+| `npm run telemetry:sync-admin` | 누락·불일치 항목만 멱등 반영(`--apply`: retention `PATCH`, keyEvents/customDimensions `POST`, sitemaps `PUT`) | GA4 편집자(Editor) + GSC 전체(Full) |
+| `--json` / `--project <all\|specmatrix\|pin2pin>` / `--dry-run` | JSON 출력, 단일 프로젝트 필터링, 쓰기 없는 실행 계획 미리보기 | 모드별 동일 |
+
+- **기준 선언 상태** – SpecMatrix Global(보관 `FOURTEEN_MONTHS` · 주요 이벤트 3종 · 맞춤 측정기준 5종 · GSC 루트 `https://kbu3986.github.io/` 하위 사이트맵 10종) 및 Pin2Pin Global(보관 `FOURTEEN_MONTHS` · 주요 이벤트 5종 · 맞춤 측정기준 5종 · GSC `https://kbu3986.github.io/pin2pin-global/sitemap.xml` 1종). 기존 기본 이벤트(`purchase`)나 타 프로젝트 사이트맵은 삭제하지 않습니다.
 
 | CLI 옵션 | 설명 |
 | :--- | :--- |
