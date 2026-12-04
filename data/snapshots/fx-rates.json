@@ -1,12 +1,12 @@
 {
   "base": "USD",
   "source": "open.er-api.com/v6/latest/USD",
-  "updated_at": "2026-12-02",
+  "updated_at": "2026-12-04",
   "rates": {
     "USD": 1,
-    "KRW": 1327.18,
-    "JPY": 160.36,
-    "EUR": 0.9194,
-    "GBP": 0.7674
+    "KRW": 1319.7,
+    "JPY": 160.74,
+    "EUR": 0.9241,
+    "GBP": 0.7709
   }
 }
