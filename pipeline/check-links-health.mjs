@@ -32,8 +32,12 @@ export const HEALTH_CLASSES = {
   DEAD: "DEAD",
 };
 
-const SOFT_404_PATH_PATTERN = /\/error(\/|\.html|$)|\/404(\/|\.html|$)|\/page-not-found(\/|\.html|$)/i;
-const WAF_RESTRICTED_URL_PATTERN = /accessrestricted/i;
+const SOFT_404_PATH_PATTERN =
+  /\/(?:error(?:page)?|404|page-not-found)(?:\/|\.(?:html?|jsp|aspx?|php)|$)/i;
+const SOFT_404_QUERY_PATTERN = /(?:^|[?&])(?:controller|page|error|status)=404(?:&|$)/i;
+const SOFT_404_TITLE_PATTERN = /\b404\b|\bpage\s+not\s+found\b|error\s+occur(?:r)?ed/i;
+const WAF_RESTRICTED_URL_PATTERN = /accessrestricted|sorry-server|[_/-]sorry\.html/i;
+const MAX_HTML_TITLE_INSPECT_BYTES = 16384;
 
 /**
  * Inspect final redirected URL for soft-404 error pages or WAF restriction redirects.
@@ -44,15 +48,64 @@ export function detectSoftErrorRedirect(finalUrl) {
     return HEALTH_CLASSES.BOT_CHALLENGE;
   }
   let pathname = finalUrl;
+  let search = "";
   try {
-    pathname = new URL(finalUrl).pathname;
+    const parsed = new URL(finalUrl);
+    pathname = parsed.pathname;
+    search = parsed.search;
   } catch {
     pathname = finalUrl;
   }
-  if (SOFT_404_PATH_PATTERN.test(pathname)) {
+  if (SOFT_404_PATH_PATTERN.test(pathname) || SOFT_404_QUERY_PATTERN.test(search)) {
     return HEALTH_CLASSES.DEAD;
   }
   return null;
+}
+
+/**
+ * Inspect HTML head snippet for explicit soft-404 `<title>` markers on HTTP 200 responses.
+ */
+export function detectSoft404HtmlTitle(htmlSnippet) {
+  if (typeof htmlSnippet !== "string" || !htmlSnippet) return null;
+  const match = htmlSnippet.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  if (!match) return null;
+  const title = match[1].replace(/\s+/g, " ").trim();
+  if (title && SOFT_404_TITLE_PATTERN.test(title)) {
+    return HEALTH_CLASSES.DEAD;
+  }
+  return null;
+}
+
+async function readHtmlHeadSnippet(response, maxBytes = MAX_HTML_TITLE_INSPECT_BYTES) {
+  const reader = response?.body?.getReader?.();
+  if (!reader) return "";
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (totalBytes < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const slice =
+        totalBytes + value.byteLength > maxBytes
+          ? value.subarray(0, maxBytes - totalBytes)
+          : value;
+      chunks.push(slice);
+      totalBytes += slice.byteLength;
+      const decodedSoFar = Buffer.concat(chunks).toString("utf8");
+      if (/<\/title>|<\/head>/i.test(decodedSoFar)) {
+        return decodedSoFar;
+      }
+    }
+    return chunks.length > 0 ? Buffer.concat(chunks).toString("utf8") : "";
+  } catch {
+    return "";
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // Ignore stream cancellation noise
+    }
+  }
 }
 
 function readJsonSafe(filePath) {
@@ -230,22 +283,40 @@ async function fetchWithTimeout(url, method, { fetchImpl, timeoutMs, useBrowserH
       signal: controller.signal,
     });
     const latencyMs = Date.now() - started;
-    // Drain/cancel body stream promptly so underlying sockets are released
-    try {
-      await response?.body?.cancel?.();
-    } catch {
-      // Ignore stream cancellation noise
+    const status = typeof response?.status === "number" ? response.status : null;
+    const contentType = response?.headers?.get?.("content-type") || "";
+    const shouldInspectHtmlTitle =
+      method === "GET" &&
+      status !== null &&
+      status >= 200 &&
+      status < 300 &&
+      (!contentType || /html/i.test(contentType)) &&
+      typeof response?.body?.getReader === "function";
+
+    let soft404TitleError = null;
+    if (shouldInspectHtmlTitle) {
+      const headSnippet = await readHtmlHeadSnippet(response);
+      if (detectSoft404HtmlTitle(headSnippet) === HEALTH_CLASSES.DEAD) {
+        soft404TitleError = "soft-404 HTML title";
+      }
+    } else {
+      // Drain/cancel body stream promptly so underlying sockets are released
+      try {
+        await response?.body?.cancel?.();
+      } catch {
+        // Ignore stream cancellation noise
+      }
     }
     return {
-      ok: true,
-      status: typeof response?.status === "number" ? response.status : null,
+      ok: soft404TitleError === null,
+      status,
       redirected:
         Boolean(response?.redirected) ||
         (typeof response?.url === "string" && response.url !== "" && response.url !== url),
       finalUrl: response?.url || url,
       latencyMs,
       isTimeout: false,
-      error: null,
+      error: soft404TitleError,
     };
   } catch (err) {
     const latencyMs = Date.now() - started;

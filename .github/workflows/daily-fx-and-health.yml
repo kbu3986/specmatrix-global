@@ -112,11 +112,11 @@ jobs:
           LINK_STRICT: ${{ github.event_name == 'workflow_dispatch' && inputs.link_health_strict && 'true' || 'false' }}
         run: |
           if [ "$LINK_DRY_RUN" = "true" ]; then
-            node pipeline/check-links-health.mjs --dry-run
+            npm run health:links -- --dry-run
           elif [ "$LINK_STRICT" = "true" ]; then
-            node pipeline/check-links-health.mjs --strict
+            npm run health:links -- --strict --timeout=15000
           else
-            npm run health:links
+            npm run health:links -- --timeout=15000
           fi
 
       - name: Publish Link Health Summary & Enforce <=5% Dead-Link SLA
@@ -148,6 +148,20 @@ jobs:
         if: success() && !(github.event_name == 'workflow_dispatch' && inputs.link_health_dry_run)
         run: |
           set -euo pipefail
+          # Guard: do not overwrite a verified 0-dead report on main when every CI "dead" entry
+          # is a datacenter-IP WAF/geo tarpit timeout (status=null, error=timeout) with zero real HTTP/DNS/soft-404 errors.
+          SKIP_TIMEOUT_ONLY="$(node --input-type=module -e '
+            import fs from "node:fs";
+            const r = JSON.parse(fs.readFileSync("data/audit/link-health-report.json", "utf8"));
+            const dead = Array.isArray(r.dead_links) ? r.dead_links : [];
+            const allTimeoutOnly = dead.length > 0 && dead.every((d) => d.status === null && /^timeout\b/i.test(String(d.error || "")));
+            process.stdout.write(allTimeoutOnly ? "true" : "false");
+          ')"
+          if [ "$SKIP_TIMEOUT_ONLY" = "true" ]; then
+            echo "Skipping auto-commit: all dead_links are CI datacenter-IP timeouts (0 HTTP/DNS/soft-404 errors). Review uploaded artifact."
+            echo "- **Auto-commit skipped**: all \`dead_links\` were CI runner timeouts (likely Akamai/geo WAF tarpit on Azure IP; 0 HTTP 404/410/5xx/DNS errors)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           git add -- data/audit/link-health-report.json
           if git diff --cached --quiet -- data/audit/link-health-report.json; then
             echo "No link health report changes to commit."

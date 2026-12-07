@@ -40,6 +40,7 @@ import { runValidation } from "../validate-all.mjs";
 import {
   classifyHttpStatus,
   detectSoftErrorRedirect,
+  detectSoft404HtmlTitle,
   checkSingleUrl,
   mapWithConcurrency,
   summarizeHealthResults,
@@ -2468,6 +2469,87 @@ describe("hardened guards: link health soft-404/WAF, cross-SKU ASIN, PureGram no
       }),
     });
     assert.equal(soft404Res.classification, "DEAD");
+
+    // Soft-404 query param (?controller=404), JSP error page, and Akamai sorry-server WAF redirect
+    assert.equal(detectSoftErrorRedirect("https://www.magene.com/en/index.php?controller=404"), "DEAD");
+    assert.equal(detectSoftErrorRedirect("https://sysinfo.jejuair.net/ErrorPage/Error.jsp"), "DEAD");
+    assert.equal(
+      detectSoftErrorRedirect("http://ssp.delta.com/content/dam/delta-www/sorry-server/delta_sorry.html"),
+      "BOT_CHALLENGE"
+    );
+
+    // HTML <title> soft-404 detection
+    assert.equal(detectSoft404HtmlTitle("<html><head><title>404 - Page Not Found</title></head></html>"), "DEAD");
+    assert.equal(
+      detectSoft404HtmlTitle("<html><head><title>404 - Page not found Velo | Pirelli</title></head></html>"),
+      "DEAD"
+    );
+    assert.equal(
+      detectSoft404HtmlTitle("<html><head><title>Battery or Fuel-Powered Items | Delta Air Lines</title></head></html>"),
+      null
+    );
+
+    // Sorry-server WAF redirect on HEAD triggers GET(BROWSER) retry; soft-404 HTML title -> DEAD, real page -> OK
+    const makeHtmlStream = (html) => {
+      const bytes = new TextEncoder().encode(html);
+      let done = false;
+      return {
+        getReader() {
+          return {
+            async read() {
+              if (done) return { done: true, value: undefined };
+              done = true;
+              return { done: false, value: bytes };
+            },
+            async cancel() {},
+          };
+        },
+        async cancel() {},
+      };
+    };
+
+    const deltaDeadRes = await checkSingleUrl("https://www.delta.com/old-404", {
+      fetchImpl: async (url, opts) => {
+        if (opts.method === "HEAD") {
+          return {
+            status: 200,
+            redirected: true,
+            url: "http://ssp.delta.com/content/dam/delta-www/sorry-server/delta_sorry.html",
+          };
+        }
+        return {
+          status: 200,
+          redirected: false,
+          url,
+          headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+          body: makeHtmlStream("<html><head><title>404 - Page Not Found</title></head><body>Not found</body></html>"),
+        };
+      },
+    });
+    assert.equal(deltaDeadRes.classification, "DEAD");
+    assert.equal(deltaDeadRes.browser_retry_used, true);
+    assert.match(deltaDeadRes.error || "", /soft-404/i);
+
+    const deltaLiveRes = await checkSingleUrl("https://www.delta.com/live-page", {
+      fetchImpl: async (url, opts) => {
+        if (opts.method === "HEAD") {
+          return {
+            status: 200,
+            redirected: true,
+            url: "http://ssp.delta.com/content/dam/delta-www/sorry-server/delta_sorry.html",
+          };
+        }
+        return {
+          status: 200,
+          redirected: false,
+          url,
+          headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+          body: makeHtmlStream("<html><head><title>Battery or Fuel-Powered Items | Delta Air Lines</title></head></html>"),
+        };
+      },
+    });
+    assert.equal(deltaLiveRes.classification, "OK");
+    assert.equal(deltaLiveRes.browser_retry_used, true);
   });
 
   it("enforces PureGram non-carb 90g/hr null guard, sugar/fiber <= carbs, and WattCheck <=100Wh/100-160Wh carry-on flags", () => {

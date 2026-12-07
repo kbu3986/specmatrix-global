@@ -56,8 +56,8 @@
     "ccc_marking_required_domestic": false,
     "notes_en": "Strict MOLIT 2025-2026 compliance plus explicit ban on recalled power bank models. Must be kept in transparent zip bag/insulated terminals within reach at your seat; overhead bins and inflight use are strictly prohibited.",
     "notes_ko": "국토부 2025~2026 규정 및 리콜 대상 배터리 반입 엄격 차단. 투명 지퍼백·절연 테이프로 단락 방지 후 좌석 앞주머니 또는 직접 소지 필수이며, 선반 보관과 기내 충전을 전면 금지합니다.",
-    "official_policy_url": "https://www.jejuair.net/en/linkService/boardingProcessGuide/restrictedItems.do",
-    "verified_at": "2026-11-22"
+    "official_policy_url": "https://www.jejuair.net/ko/linkService/boardingProcessGuide/transportLimitation.do",
+    "verified_at": "2026-12-07"
   },
   {
     "slug": "jin-air",
@@ -176,8 +176,8 @@
     "ccc_marking_required_domestic": false,
     "notes_en": "Follows MOLIT 2025-2026 and parent-group cabin safety policy: carry-on only with clear Wh specs, individual zip pouch/insulated terminals required, no overhead bin storage, and no inflight charging.",
     "notes_ko": "국토부 2025~2026 규정 준수: 용량(Wh/mAh) 표기가 선명한 배터리만 기내 휴대 가능, 투명 지퍼백·단자 절연 필수, 기내 선반 보관 및 기내 충전·사용 전면 금지.",
-    "official_policy_url": "https://www.flyairseoul.com/CW/en/carryingIn_baggage.do",
-    "verified_at": "2026-11-22"
+    "official_policy_url": "https://flyairseoul.com/CW/en/noticeContent.do?seq=10688&pageNo=1",
+    "verified_at": "2026-12-07"
   },
   {
     "slug": "aero-k",
@@ -216,8 +216,8 @@
     "ccc_marking_required_domestic": false,
     "notes_en": "FAA PackSafe baseline: carry-on only (remove immediately if bag is gate-checked). Keep power banks accessible under seat rather than overhead bins; do not recharge power banks from seat power or charge devices concealed inside bags.",
     "notes_ko": "미국 FAA PackSafe 기준 적용: 위탁 수하물 금지(게이트 위탁 시 즉시 분리 휴대). 선반 보관 대신 좌석 하단·개인 소지 권장, 가방 속 은폐 충전 및 기내 전원을 통한 보조배터리 자체 충전 금지.",
-    "official_policy_url": "https://www.delta.com/us/en/baggage/prohibited-items/battery-fuel-powered-items",
-    "verified_at": "2026-11-22"
+    "official_policy_url": "https://www.delta.com/us/en/baggage/prohibited-or-restricted-items/battery-or-fuel-powered",
+    "verified_at": "2026-12-07"
   },
   {
     "slug": "united-airlines",
