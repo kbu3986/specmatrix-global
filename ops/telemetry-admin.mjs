@@ -1,18 +1,28 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
+import {
+  GA4_READONLY_SCOPE,
+  GSC_READONLY_SCOPE,
+  escapeCell,
+  exchangeJwtForAccessToken,
+  extractApiErrorDetail,
+  hasExplicitEnvKey,
+  isDirectRun,
+  loadServiceAccountFromFile,
+  normalizePropertyId,
+  readResponsePayload,
+  sanitizeSecretText,
+} from "./lib/google-telemetry-core.mjs";
 import {
   DEFAULT_GSC_SITE_URL,
   DEFAULT_PIN2PIN_GSC_SITE_URL,
-  GA4_READONLY_SCOPE,
-  GSC_READONLY_SCOPE,
-  exchangeJwtForAccessToken,
   loadTelemetryConfig,
-  parseDotEnv,
   resolvePortfolioProjects,
 } from "./telemetry-report.mjs";
+
+export { sanitizeSecretText as sanitizeAdminSecretText };
+const sanitizeAdminSecretText = sanitizeSecretText;
 
 export const GA4_EDIT_SCOPE = "https://www.googleapis.com/auth/analytics.edit";
 export const GSC_WRITE_SCOPE = "https://www.googleapis.com/auth/webmasters";
@@ -150,91 +160,6 @@ export const DEFAULT_ADMIN_SPECS = Object.freeze({
   }),
 });
 
-const PRIVATE_KEY_BLOCK_RE =
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
-const JWT_TOKEN_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
-const GOOGLE_ACCESS_TOKEN_RE = /\bya29\.[A-Za-z0-9._-]{10,}\b/g;
-const BEARER_TOKEN_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi;
-
-function expandHomePath(filePath) {
-  if (!filePath || typeof filePath !== "string") return "";
-  const trimmed = filePath.trim();
-  if (trimmed === "~") return os.homedir();
-  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
-    return path.join(os.homedir(), trimmed.slice(2));
-  }
-  return trimmed;
-}
-
-/**
- * Scrubs private keys, PEM body snippets, JWT assertions, Google tokens,
- * Bearer tokens, and caller-provided secret values from error/log text.
- */
-export function sanitizeAdminSecretText(rawText, secrets = []) {
-  let out = String(rawText ?? "");
-  out = out.replace(PRIVATE_KEY_BLOCK_RE, "[REDACTED_PRIVATE_KEY]");
-  out = out.replace(JWT_TOKEN_RE, "[REDACTED_JWT]");
-  out = out.replace(GOOGLE_ACCESS_TOKEN_RE, "[REDACTED_TOKEN]");
-  out = out.replace(BEARER_TOKEN_RE, "Bearer [REDACTED_TOKEN]");
-
-  for (const secret of secrets) {
-    if (typeof secret !== "string" || secret.length < 8) continue;
-    if (out.includes(secret)) {
-      out = out.split(secret).join("[REDACTED]");
-    }
-    const normalized = secret.replace(/\\n/g, "\n");
-    if (normalized !== secret && out.includes(normalized)) {
-      out = out.split(normalized).join("[REDACTED]");
-    }
-    for (const line of normalized.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (trimmed.length >= 16 && out.includes(trimmed)) {
-        out = out.split(trimmed).join("[REDACTED]");
-      }
-    }
-  }
-
-  return out.replace(/\s+/g, " ").trim();
-}
-
-async function readResponsePayload(res) {
-  if (typeof res?.text === "function") {
-    const raw = await res.text();
-    if (!raw) return { data: null, raw: "" };
-    try {
-      return { data: JSON.parse(raw), raw };
-    } catch {
-      return { data: null, raw };
-    }
-  }
-  if (typeof res?.json === "function") {
-    try {
-      const data = await res.json();
-      return { data, raw: JSON.stringify(data) };
-    } catch {
-      return { data: null, raw: "" };
-    }
-  }
-  return { data: null, raw: "" };
-}
-
-function extractApiErrorDetail(payload, secrets = []) {
-  const data = payload?.data;
-  const candidate =
-    data?.error_description ||
-    data?.error?.message ||
-    (typeof data?.error === "string" ? data.error : "") ||
-    payload?.raw ||
-    "Unknown API error";
-  return sanitizeAdminSecretText(String(candidate).slice(0, 300), secrets) || "Unknown API error";
-}
-
-function normalizePropertyId(raw) {
-  return String(raw || "")
-    .trim()
-    .replace(/^properties\//i, "");
-}
-
 function toDisplayNameFromParam(paramName) {
   return String(paramName || "")
     .split(/[_\-\s]+/)
@@ -312,24 +237,6 @@ function buildExpectedSitemapUrls(siteUrl, pathPrefix, sitemapFiles, defaultSubP
     .map((file) => String(file || "").trim())
     .filter(Boolean)
     .map((file) => (/^https?:\/\//i.test(file) ? file : `${baseUrl}${file.replace(/^\/+/, "")}`));
-}
-
-function hasExplicitEnvKey(cwd, env, key) {
-  if (env?.[key] !== undefined && env?.[key] !== null && String(env[key]).trim() !== "") {
-    return true;
-  }
-  const candidates = [
-    path.join(cwd, "ops", ".env.telemetry.local"),
-    path.join(cwd, ".env.telemetry.local"),
-  ];
-  for (const candidate of candidates) {
-    if (!fs.existsSync(candidate)) continue;
-    const parsed = parseDotEnv(fs.readFileSync(candidate, "utf8"));
-    if (parsed[key] !== undefined && String(parsed[key]).trim() !== "") {
-      return true;
-    }
-  }
-  return false;
 }
 
 /**
@@ -1085,13 +992,6 @@ export async function runAdminApply({
   };
 }
 
-function escapeCell(text) {
-  return String(text ?? "")
-    .replace(/\|/g, "\\|")
-    .replace(/\r?\n/g, " ")
-    .trim();
-}
-
 function formatRetentionCell(project) {
   if (project.ga4Skipped) return "건너뜀 (미설정)";
   if (!project.ga4Diff) return "조회 실패";
@@ -1304,20 +1204,6 @@ export function parseAdminCliArgs(argv = process.argv.slice(2)) {
   return args;
 }
 
-function loadServiceAccountFromFile(keyPath, cwd) {
-  const resolved = path.resolve(cwd, expandHomePath(keyPath));
-  if (!fs.existsSync(resolved)) {
-    throw new Error(
-      "Service account key file not found at configured path. Run `npm run report:telemetry:doctor` and check ops/TELEMETRY-SETUP.md."
-    );
-  }
-  try {
-    return JSON.parse(fs.readFileSync(resolved, "utf8"));
-  } catch {
-    throw new Error("Service account key file is not valid JSON.");
-  }
-}
-
 function getUsageText() {
   return [
     "Usage: node ops/telemetry-admin.mjs [options]",
@@ -1416,13 +1302,6 @@ export async function runAdminCli(
   if (cli.mode === "apply" && result.failed.length > 0) return 1;
   if (cli.mode === "audit" && cli.strict && result.hasDrift) return 1;
   return 0;
-}
-
-function isDirectRun(metaUrl) {
-  if (!process.argv[1]) return false;
-  const a = path.resolve(fileURLToPath(metaUrl));
-  const b = path.resolve(process.argv[1]);
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 if (isDirectRun(import.meta.url)) {

@@ -1,26 +1,47 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import {
+  GA4_READONLY_SCOPE,
+  GSC_READONLY_SCOPE,
+  OAUTH_TOKEN_URL,
+  createServiceAccountJwt,
+  deriveSitemapExpectedUrls,
+  escapeCell,
+  exchangeJwtForAccessToken,
+  expandHomePath,
+  extractApiErrorDetail,
+  getTelemetryEnvFileCandidates,
+  isDirectRun,
+  loadServiceAccountFromFile,
+  normalizePropertyId,
+  parseDotEnv,
+  pickEnvValue,
+  readResponsePayload,
+  readTelemetryEnvFiles,
+  sanitizeSecretText,
+} from "./lib/google-telemetry-core.mjs";
+
+export {
+  GA4_READONLY_SCOPE,
+  GSC_READONLY_SCOPE,
+  OAUTH_TOKEN_URL,
+  createServiceAccountJwt,
+  deriveSitemapExpectedUrls,
+  exchangeJwtForAccessToken,
+  parseDotEnv,
+};
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export const DEFAULT_GSC_SITE_URL = "https://kbu3986.github.io/specmatrix-global/";
 export const DEFAULT_GSC_PATH_PREFIX = "";
 export const DEFAULT_PIN2PIN_GSC_SITE_URL = "https://kbu3986.github.io/pin2pin-global/";
 export const DEFAULT_TELEMETRY_DAYS = 7;
 export const DEFAULT_GSC_DAYS = 28;
-export const DEFAULT_SITEMAP_EXPECTED_URLS = 257;
+export const DEFAULT_SITEMAP_EXPECTED_URLS = deriveSitemapExpectedUrls(REPO_ROOT);
 export const DEFAULT_PILOT_DAYS_ELAPSED = 10;
-
-export const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
-export const GA4_READONLY_SCOPE = "https://www.googleapis.com/auth/analytics.readonly";
-export const GSC_READONLY_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly";
-
-const PRIVATE_KEY_BLOCK_RE =
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
-const JWT_TOKEN_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
-const GOOGLE_ACCESS_TOKEN_RE = /\bya29\.[A-Za-z0-9._-]{10,}\b/g;
-const BEARER_TOKEN_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 
 function round1(value) {
   return Math.round((value + Number.EPSILON) * 10) / 10;
@@ -43,76 +64,6 @@ function toNonNegativeInt(value, fallback) {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-function expandHomePath(filePath) {
-  if (!filePath || typeof filePath !== "string") return "";
-  const trimmed = filePath.trim();
-  if (trimmed === "~") return os.homedir();
-  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
-    return path.join(os.homedir(), trimmed.slice(2));
-  }
-  return trimmed;
-}
-
-function sanitizeSecretText(rawText, secrets = []) {
-  let out = String(rawText ?? "");
-  out = out.replace(PRIVATE_KEY_BLOCK_RE, "[REDACTED_PRIVATE_KEY]");
-  out = out.replace(JWT_TOKEN_RE, "[REDACTED_JWT]");
-  out = out.replace(GOOGLE_ACCESS_TOKEN_RE, "[REDACTED_TOKEN]");
-  out = out.replace(BEARER_TOKEN_RE, "Bearer [REDACTED_TOKEN]");
-
-  for (const secret of secrets) {
-    if (typeof secret !== "string" || secret.length < 8) continue;
-    if (out.includes(secret)) {
-      out = out.split(secret).join("[REDACTED]");
-    }
-    const normalized = secret.replace(/\\n/g, "\n");
-    if (normalized !== secret && out.includes(normalized)) {
-      out = out.split(normalized).join("[REDACTED]");
-    }
-    // Also scrub individual PEM body lines so partial key snippets never leak.
-    for (const line of normalized.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (trimmed.length >= 16 && out.includes(trimmed)) {
-        out = out.split(trimmed).join("[REDACTED]");
-      }
-    }
-  }
-
-  return out.replace(/\s+/g, " ").trim();
-}
-
-async function readResponsePayload(res) {
-  if (typeof res.text === "function") {
-    const raw = await res.text();
-    if (!raw) return { data: null, raw: "" };
-    try {
-      return { data: JSON.parse(raw), raw };
-    } catch {
-      return { data: null, raw };
-    }
-  }
-  if (typeof res.json === "function") {
-    try {
-      const data = await res.json();
-      return { data, raw: JSON.stringify(data) };
-    } catch {
-      return { data: null, raw: "" };
-    }
-  }
-  return { data: null, raw: "" };
-}
-
-function extractApiErrorDetail(payload, secrets = []) {
-  const data = payload?.data;
-  const candidate =
-    data?.error_description ||
-    data?.error?.message ||
-    (typeof data?.error === "string" ? data.error : "") ||
-    payload?.raw ||
-    "Unknown API error";
-  return sanitizeSecretText(String(candidate).slice(0, 300), secrets) || "Unknown API error";
-}
-
 function formatUtcDate(date) {
   const year = date.getUTCFullYear();
   const month = String(date.getUTCMonth() + 1).padStart(2, "0");
@@ -129,126 +80,28 @@ function buildUtcDateRange(days, now = new Date()) {
   };
 }
 
-function parseQuotedValue(raw, quoteChar) {
-  let result = "";
-  let i = 1;
-  while (i < raw.length) {
-    const ch = raw[i];
-    if (quoteChar === '"' && ch === "\\" && i + 1 < raw.length) {
-      const next = raw[i + 1];
-      if (next === "n") result += "\n";
-      else if (next === "r") result += "\r";
-      else if (next === "t") result += "\t";
-      else if (next === '"') result += '"';
-      else if (next === "\\") result += "\\";
-      else result += next;
-      i += 2;
-      continue;
-    }
-    if (ch === quoteChar) {
-      return result;
-    }
-    result += ch;
-    i += 1;
-  }
-  return result;
-}
-
 /**
- * 1. Parses KEY=VALUE dotenv text, stripping comments, quotes, and CR/LF.
- */
-export function parseDotEnv(text) {
-  const result = {};
-  if (typeof text !== "string" || text.length === 0) return result;
-
-  const cleaned = text.replace(/^\uFEFF/, "");
-  const lines = cleaned.split(/\r\n|\n|\r/);
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) continue;
-
-    const strippedExport = line.startsWith("export ") ? line.slice("export ".length).trim() : line;
-    const eqIndex = strippedExport.indexOf("=");
-    if (eqIndex <= 0) continue;
-
-    const key = strippedExport.slice(0, eqIndex).trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-
-    const rawValue = strippedExport.slice(eqIndex + 1).trim();
-    if (!rawValue) {
-      result[key] = "";
-      continue;
-    }
-
-    if (rawValue[0] === '"' || rawValue[0] === "'") {
-      result[key] = parseQuotedValue(rawValue, rawValue[0]);
-      continue;
-    }
-
-    // Strip inline `# comment` only when preceded by whitespace so URL fragments stay intact.
-    const commentMatch = rawValue.match(/\s+#/);
-    const unquoted = commentMatch ? rawValue.slice(0, commentMatch.index).trim() : rawValue.trim();
-    result[key] = unquoted;
-  }
-
-  return result;
-}
-
-function getTelemetryEnvFileCandidates(cwd) {
-  return [
-    path.join(cwd, "ops", ".env.telemetry.local"),
-    path.join(cwd, ".env.telemetry.local"),
-  ];
-}
-
-function readTelemetryEnvFiles(cwd) {
-  const fileEnv = {};
-  for (const candidate of getTelemetryEnvFileCandidates(cwd)) {
-    if (fs.existsSync(candidate)) {
-      const content = fs.readFileSync(candidate, "utf8");
-      Object.assign(fileEnv, parseDotEnv(content));
-    }
-  }
-  return fileEnv;
-}
-
-function pickEnvValue(env, fileEnv, keys) {
-  for (const k of keys) {
-    const val = env?.[k];
-    if (val !== undefined && val !== null && String(val).trim() !== "") {
-      return String(val).trim();
-    }
-  }
-  for (const k of keys) {
-    const val = fileEnv[k];
-    if (val !== undefined && val !== null && String(val).trim() !== "") {
-      return String(val).trim();
-    }
-  }
-  return "";
-}
-
-/**
- * 2. Loads optional gitignored .env.telemetry.local / ops/.env.telemetry.local
- *    with process/caller env vars taking strict precedence.
+ * Loads optional gitignored .env.telemetry.local / ops/.env.telemetry.local
+ * with process/caller env vars taking strict precedence.
  */
 export function loadTelemetryConfig({ cwd = process.cwd(), env = process.env } = {}) {
   const fileEnv = readTelemetryEnvFiles(cwd);
   const pick = (keys) => pickEnvValue(env, fileEnv, keys);
 
   const keyPath = pick(["SPECMATRIX_GCP_SA_KEY_PATH", "GOOGLE_APPLICATION_CREDENTIALS"]);
-  const rawPropertyId = pick(["SPECMATRIX_GA4_PROPERTY_ID"]);
-  const ga4PropertyId = rawPropertyId.replace(/^properties\//i, "");
+  const ga4PropertyId = normalizePropertyId(pick(["SPECMATRIX_GA4_PROPERTY_ID"]));
   const gscSiteUrl = pick(["SPECMATRIX_GSC_SITE_URL"]) || DEFAULT_GSC_SITE_URL;
   const gscPathPrefix = pick(["SPECMATRIX_GSC_PATH_PREFIX"]) || DEFAULT_GSC_PATH_PREFIX;
   const days = toPositiveInt(
     pick(["SPECMATRIX_TELEMETRY_DAYS", "SPECMATRIX_GA4_DAYS"]),
     DEFAULT_TELEMETRY_DAYS
   );
+  const derivedSitemapExpectedUrls = deriveSitemapExpectedUrls(cwd, {
+    fallback: DEFAULT_SITEMAP_EXPECTED_URLS,
+  });
   const sitemapExpectedUrls = toPositiveInt(
     pick(["SPECMATRIX_SITEMAP_EXPECTED_URLS"]),
-    DEFAULT_SITEMAP_EXPECTED_URLS
+    derivedSitemapExpectedUrls
   );
 
   return {
@@ -259,118 +112,6 @@ export function loadTelemetryConfig({ cwd = process.cwd(), env = process.env } =
     days,
     sitemapExpectedUrls,
   };
-}
-
-/**
- * 3. Validates service account fields and builds an RS256-signed OAuth2 JWT assertion.
- */
-export function createServiceAccountJwt(sa, scopes, nowSec = Math.floor(Date.now() / 1000)) {
-  if (!sa || typeof sa !== "object") {
-    throw new Error("Invalid service account payload: expected an object.");
-  }
-
-  const clientEmail = typeof sa.client_email === "string" ? sa.client_email.trim() : "";
-  if (!clientEmail || !clientEmail.includes("@")) {
-    throw new Error("Invalid service account payload: missing valid client_email.");
-  }
-
-  const rawPrivateKey = typeof sa.private_key === "string" ? sa.private_key : "";
-  const privateKeyPem = rawPrivateKey.replace(/\\n/g, "\n").trim();
-  if (!privateKeyPem || !privateKeyPem.includes("PRIVATE KEY")) {
-    throw new Error("Invalid service account payload: missing valid PEM private_key.");
-  }
-
-  const scopeStr = Array.isArray(scopes)
-    ? scopes
-        .map((s) => String(s || "").trim())
-        .filter(Boolean)
-        .join(" ")
-    : String(scopes || "")
-        .trim()
-        .replace(/\s+/g, " ");
-
-  if (!scopeStr) {
-    throw new Error("OAuth2 scopes must be a non-empty string or array of scope strings.");
-  }
-
-  if (!Number.isFinite(nowSec)) {
-    throw new Error("Invalid nowSec timestamp for JWT generation.");
-  }
-
-  const iat = Math.floor(nowSec);
-  const exp = iat + 3600;
-
-  const header = { alg: "RS256", typ: "JWT" };
-  const payload = {
-    iss: clientEmail,
-    scope: scopeStr,
-    aud: OAUTH_TOKEN_URL,
-    iat,
-    exp,
-  };
-
-  const encodedHeader = Buffer.from(JSON.stringify(header), "utf8").toString("base64url");
-  const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const signingInput = `${encodedHeader}.${encodedPayload}`;
-
-  try {
-    const signer = crypto.createSign("RSA-SHA256");
-    signer.update(signingInput);
-    signer.end();
-    const signature = signer.sign(privateKeyPem).toString("base64url");
-    return `${signingInput}.${signature}`;
-  } catch {
-    throw new Error(
-      "Failed to sign service account JWT with RSA-SHA256: verify private_key is a valid RSA PEM key."
-    );
-  }
-}
-
-/**
- * 4. Exchanges an RS256 Service Account JWT for a Google OAuth2 Bearer access token.
- *    Never prints or leaks private key or token material in thrown errors.
- */
-export async function exchangeJwtForAccessToken(sa, scopes, fetchImpl = fetch) {
-  if (typeof fetchImpl !== "function") {
-    throw new Error("fetchImpl must be a function.");
-  }
-
-  const assertion = createServiceAccountJwt(sa, scopes);
-  const secrets = [sa?.private_key, assertion];
-
-  const formBody = new URLSearchParams({
-    grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-    assertion,
-  });
-
-  let res;
-  try {
-    res = await fetchImpl(OAUTH_TOKEN_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: formBody.toString(),
-    });
-  } catch (err) {
-    const safeMsg = sanitizeSecretText(err?.message || "Network error", secrets);
-    throw new Error(`Google OAuth2 token request failed: ${safeMsg}`);
-  }
-
-  const payload = await readResponsePayload(res);
-  if (!res.ok) {
-    const safeDetail = extractApiErrorDetail(payload, secrets);
-    const err = new Error(`Google OAuth2 token exchange failed (HTTP ${res.status}): ${safeDetail}`);
-    err.status = res.status;
-    throw err;
-  }
-
-  const accessToken = payload.data?.access_token;
-  if (typeof accessToken !== "string" || accessToken.trim().length === 0) {
-    throw new Error("Google OAuth2 token exchange succeeded but response omitted access_token.");
-  }
-
-  return accessToken.trim();
 }
 
 function buildGa4Error(status, propertyId, detail) {
@@ -1010,13 +751,6 @@ function fmtRatioPct(value) {
 function fmtDecimal(value, digits = 1) {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return "N/A";
   return Number(value).toFixed(digits);
-}
-
-function escapeCell(text) {
-  return String(text ?? "")
-    .replace(/\|/g, "\\|")
-    .replace(/\r?\n/g, " ")
-    .trim();
 }
 
 function appendProjectBodyMarkdown(
@@ -1746,20 +1480,6 @@ function formatDoctorOutput(result) {
   return `${lines.join("\n")}\n`;
 }
 
-function loadServiceAccountFromFile(keyPath, cwd) {
-  const resolved = path.resolve(cwd, expandHomePath(keyPath));
-  if (!fs.existsSync(resolved)) {
-    throw new Error(
-      "Service account key file not found at configured path. Run `npm run report:telemetry:doctor` and check ops/TELEMETRY-SETUP.md."
-    );
-  }
-  try {
-    return JSON.parse(fs.readFileSync(resolved, "utf8"));
-  } catch {
-    throw new Error("Service account key file is not valid JSON.");
-  }
-}
-
 function printUsage() {
   process.stdout.write(
     [
@@ -1995,13 +1715,6 @@ async function runCli(argv = process.argv.slice(2), { cwd = process.cwd(), env =
   }
 
   return ga4 === null && gsc === null && errors.length > 0 ? 1 : 0;
-}
-
-function isDirectRun(metaUrl) {
-  if (!process.argv[1]) return false;
-  const a = path.resolve(fileURLToPath(metaUrl));
-  const b = path.resolve(process.argv[1]);
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 if (isDirectRun(import.meta.url)) {

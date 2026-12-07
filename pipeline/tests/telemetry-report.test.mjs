@@ -29,6 +29,7 @@ import {
   formatPortfolioMarkdownReport,
   parseCliArgs,
   runDoctorCheck,
+  deriveSitemapExpectedUrls,
 } from "../../ops/telemetry-report.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1768,5 +1769,70 @@ describe("CLI --doctor and parseCliArgs", () => {
     assert.equal(parsed.configSummary.gscPathPrefix, "/specmatrix-global/");
     const gscCheck = parsed.checks.find((c) => c.name === "gsc_site_url");
     assert.match(gscCheck.detail, /pathPrefix=\/specmatrix-global\//);
+  });
+});
+
+describe("deriveSitemapExpectedUrls", () => {
+  let tmpDir;
+
+  before(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "specmatrix-sitemap-derive-"));
+  });
+
+  after(() => {
+    if (tmpDir && fs.existsSync(tmpDir)) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("counts unique URLs from built web/dist/sitemap-index.xml children when present", () => {
+    const repo = path.join(tmpDir, "with-dist");
+    const dist = path.join(repo, "web", "dist");
+    fs.mkdirSync(dist, { recursive: true });
+    fs.writeFileSync(
+      path.join(dist, "sitemap-index.xml"),
+      `<?xml version="1.0"?><sitemapindex><sitemap><loc>https://example.org/sitemap-a.xml</loc></sitemap><sitemap><loc>https://example.org/sitemap-b.xml</loc></sitemap></sitemapindex>`,
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(dist, "sitemap-a.xml"),
+      `<urlset><url><loc>https://example.org/</loc></url><url><loc>https://example.org/en/</loc></url></urlset>`,
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(dist, "sitemap-b.xml"),
+      `<urlset><url><loc>https://example.org/ko/</loc></url><url><loc>https://example.org/en/</loc></url></urlset>`,
+      "utf8"
+    );
+
+    assert.equal(deriveSitemapExpectedUrls(repo), 3);
+    assert.equal(loadTelemetryConfig({ cwd: repo, env: {} }).sitemapExpectedUrls, 3);
+  });
+
+  it("derives expected URLs from data/pilot-manifest.json + static pages without double-counting legal routes", () => {
+    const repo = path.join(tmpDir, "manifest-only");
+    fs.mkdirSync(path.join(repo, "data"), { recursive: true });
+    fs.mkdirSync(path.join(repo, "web", "src", "pages", "[locale]", "tools"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, "data", "pilot-manifest.json"),
+      JSON.stringify({
+        active_locales: ["en", "ko"],
+        items: { wattcheck: ["a", "b"], puregram: ["c"] },
+        vs_pairs: { wattcheck: [["a", "b"]] },
+        matrix_compat: { wattcheck: [{ archetype: "matrix", slug: "power-banks" }] },
+        legal_trust: ["about", "methodology", "contact"],
+      }),
+      "utf8"
+    );
+    fs.writeFileSync(path.join(repo, "web", "src", "pages", "index.astro"), "", "utf8");
+    fs.writeFileSync(path.join(repo, "web", "src", "pages", "404.astro"), "", "utf8");
+    fs.writeFileSync(path.join(repo, "web", "src", "pages", "[locale]", "index.astro"), "", "utf8");
+    fs.writeFileSync(path.join(repo, "web", "src", "pages", "[locale]", "compare.astro"), "", "utf8");
+    fs.writeFileSync(path.join(repo, "web", "src", "pages", "[locale]", "methodology.astro"), "", "utf8");
+    fs.writeFileSync(path.join(repo, "web", "src", "pages", "[locale]", "[legal].astro"), "", "utf8");
+    fs.writeFileSync(path.join(repo, "web", "src", "pages", "[locale]", "tools", "index.astro"), "", "utf8");
+
+    // 1 root + 2 locales * (3 items + 1 vs + 1 matrix + 3 legal_trust + 3 non-legal static [index, compare, tools/index]) = 1 + 2*11 = 23
+    assert.equal(deriveSitemapExpectedUrls(repo), 23);
   });
 });

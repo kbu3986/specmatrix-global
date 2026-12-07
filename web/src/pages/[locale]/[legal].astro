@@ -1,38 +1,21 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import type {
-  ActiveLocale,
-  AuditEvidenceQuote,
-  IgScoreBreakdown,
-  LegalSlug,
-  PilotVertical,
-  PublicAuditTelemetry,
-} from "../../lib/types";
-import {
-  getAllAuditLogs,
-  getAllItems,
-  getIgAuditMap,
-  getMonetizationConfig,
-  getPublicAuditTelemetry,
-} from "../../lib/data";
+import type { ActiveLocale, LegalDocSlug } from "../../lib/types";
+import { getMonetizationConfig } from "../../lib/data";
 import {
   ACTIVE_LOCALES,
+  LEGAL_DOC_SLUGS,
   LEGAL_LABELS,
   LEGAL_SLUGS,
-  PILOT_VERTICALS,
   SITE_URL,
-  VERTICAL_META,
-  formatInt,
-  formatNum,
-  getCategoryLabel,
   safeJsonLd,
   withBase,
 } from "../../lib/i18n";
 
 export function getStaticPaths() {
-  const paths: Array<{ params: { locale: ActiveLocale; legal: LegalSlug } }> = [];
+  const paths: Array<{ params: { locale: ActiveLocale; legal: LegalDocSlug } }> = [];
   for (const locale of ACTIVE_LOCALES) {
-    for (const legal of LEGAL_SLUGS) {
+    for (const legal of LEGAL_DOC_SLUGS) {
       paths.push({ params: { locale, legal } });
     }
   }
@@ -40,7 +23,7 @@ export function getStaticPaths() {
 }
 
 const locale = Astro.params.locale as ActiveLocale;
-const legal = Astro.params.legal as LegalSlug;
+const legal = Astro.params.legal as LegalDocSlug;
 const isKo = locale === "ko";
 const cfg = getMonetizationConfig();
 const currentPath = `/${locale}/${legal}/`;
@@ -56,7 +39,7 @@ interface LegalContent {
   sections: LegalSection[];
 }
 
-const CONTENT: Record<LegalSlug, Record<ActiveLocale, LegalContent>> = {
+const CONTENT: Record<LegalDocSlug, Record<ActiveLocale, LegalContent>> = {
   about: {
     en: {
       title: "About SpecMatrix Global",
@@ -112,76 +95,6 @@ const CONTENT: Record<LegalSlug, Record<ActiveLocale, LegalContent>> = {
           heading: "편집 독립성",
           body: [
             "제조사 협찬이나 광고 집행은 스펙 수치, 파생 지표, 비교 승패 시뮬레이터 계산식에 어떠한 영향도 미치지 않습니다. 사이트 운영과 데이터 검증 비용은 제휴 링크 수수료 및 디스플레이 광고 수익으로 충당됩니다.",
-          ],
-        },
-      ],
-    },
-  },
-  methodology: {
-    en: {
-      title: "Verification Methodology & Live Audit Telemetry",
-      subtitle:
-        "Live pipeline verification metrics, 4-vertical quality distribution, interactive 72-SKU adversarial audit log inspector, and the 6-stage deterministic data pipeline preventing specification hallucinations.",
-      sections: [
-        {
-          heading: "1. Four-Tier Source Hierarchy",
-          body: [
-            "Tier 1 (Authoritative SSOT): Manufacturer PDF manuals, official product datasheets, official airline dangerous-goods policies, and official Nutrition Facts labels.",
-            "Tier 2 (Regulatory & Official Registries): UL/ETL, CE, KC, PSE, and CCC compliance records and official brand-store documentation.",
-            "Tier 3 & Tier 4 (Scoped Context Only): Publicly available technical summaries are cited strictly by reference without bulk-copying paywalled datasets; community reports are used solely to identify real-world edge cases ('Local Gotchas') that are then cross-checked against official specs.",
-          ],
-        },
-        {
-          heading: "2. Deterministic Physics, Electrical & Math Invariants",
-          body: [
-            "Arithmetic is never left to guesswork. Every SKU must pass automated code checks before publication: battery energy cross-check (Wh vs mAh × cell nominal voltage within 5%), port allocation sum <= rated max wattage, IATA 100 Wh and 160 Wh rule invariants, nutrition serving-weight and calorie-macro consistency, and hookless tire pressure ceilings (<= 72.5 psi / 5.0 bar).",
-            "For HomeTech TCO hardware, automated validators enforce power-tier ordering (0 < idle_power_w <= typical_load_w <= peak_power_w), UPS power factor bounds (ups_watt_rating <= ups_va_rating), weighted average power and annual kWh (weighted_avg_w × 8.76), and 3-year TCO baselines anchored to US $0.17/kWh, KEPCO Tier 2 ₩214/kWh, and Germany €0.38/kWh.",
-          ],
-        },
-        {
-          heading: "3. Adversarial Audit & Release Gates",
-          body: [
-            "Each SKU undergoes adversarial cross-verification against primary source citations. Records require at least 2 verified HTTPS citations, an audit Trust Score of 95/100 or higher, zero unresolved contradictions, and an Information Gain score >= 75/100 before entering the static build.",
-          ],
-        },
-        {
-          heading: "4. MSRP Reference Benchmark Pricing Mode",
-          body: [
-            "To comply with global retailer operating agreements and prevent misleading static prices, SpecMatrix operates in explicit MSRP Reference Benchmark Mode. Reference prices show official manufacturer MSRPs with check dates, while interactive calculators let readers type live checkout prices directly.",
-          ],
-        },
-      ],
-    },
-    ko: {
-      title: "데이터 검증 방법론 및 실시간 감사 텔레메트리",
-      subtitle:
-        "72종 검증 SKU의 실시간 파이프라인 텔레메트리, 4대 버티컬 품질 분포, 인터랙티브 감사 로그 인스펙터와 할루시네이션을 원천 차단하는 6단계 결정론적 검증 체계를 공개합니다.",
-      sections: [
-        {
-          heading: "1. 4단계 원천 출처 신뢰 등급 (Source Tiering)",
-          body: [
-            "Tier 1 (최우선 단일 진실 원천): 제조사 공식 PDF 매뉴얼, 공식 제품 스펙시트, 항공사 공식 수하물 규정, 공식 영양성분표(Nutrition Facts).",
-            "Tier 2 (공인 규제 DB): UL/ETL, CE, KC, PSE, CCC 인증 내역 및 공식 브랜드 스토어 제원.",
-            "Tier 3–4 (보조 제한 활용): 유료 계측 매체의 수치 대량 복제를 금지하며, 사용자 커뮤니티 제보는 실사용 함정(Local Gotchas) 후보 발굴 후 공식 근거로 교차 검증하는 용도로만 활용합니다.",
-          ],
-        },
-        {
-          heading: "2. 결정론적 물리·전력·수학 불변 조건 검산",
-          body: [
-            "모든 파생 수치는 코드가 직접 계산합니다. 배터리 에너지 역산(Wh 대 mAh × 공칭전압 오차 5% 이내), 멀티포트 합산 출력 상한, 100Wh/160Wh 기내 반입 불변식, 영양성분표 총중량·매크로 칼로리 합산 검산, 후크리스 타이어 최대 공기압(5.0 bar / 72.5 psi) 상한 검사를 통과하지 못한 레코드는 빌드가 자동 차단됩니다.",
-            "HomeTech TCO 버티컬의 경우 전력 계층 불변식(0 < 대기전력 <= 일반부하 <= 피크전력), UPS 역률 상한(유효출력 W <= 피상전력 VA), 가중 평균 소비전력·연간 전력량(W × 8.76 kWh/yr), 한전 누진 2구간(214원/kWh)·미국($0.17/kWh)·독일(€0.38/kWh) 기준 3년 TCO 산식을 자동 검증합니다.",
-          ],
-        },
-        {
-          heading: "3. 적대적 교차 감사 및 발행 게이트",
-          body: [
-            "모든 모델은 원천 출처 최소 2건 이상, 적대적 팩트체크 신뢰도(Trust Score) 95점 이상, 치명적 모순 0건, 경쟁 SERP 대비 정보이득(Information Gain) 75점 이상을 동시에 충족해야만 정적 HTML로 발행됩니다.",
-          ],
-        },
-        {
-          heading: "4. MSRP 참고가 기준(msrp_benchmark_mode) 원칙",
-          body: [
-            "아마존·쿠팡 등 글로벌 제휴사 약관을 준수하고 가격 괴리를 방지하기 위해, 본 사이트는 정적 페이지에 임의의 스토어 실시간 판매가를 표기하지 않습니다. 제조사 공식 출고가(MSRP)와 확인 기준일을 명확히 구분 표기하며, 사용자가 현재 장바구니 가격을 직접 입력해 재계산할 수 있는 도구를 제공합니다.",
           ],
         },
       ],
@@ -373,293 +286,6 @@ const CONTENT: Record<LegalSlug, Record<ActiveLocale, LegalContent>> = {
 
 const pageData = CONTENT[legal][locale];
 
-// Live Verification & Pipeline Telemetry Hub data (loaded only on methodology route)
-interface InspectorRecord {
-  key: string;
-  slug: string;
-  vertical: PilotVertical;
-  verticalLabel: string;
-  category: string;
-  categoryLabel: string;
-  brand: string;
-  model_number: string;
-  name: string;
-  itemHref: string;
-  verdict: "PASS" | "FAIL" | "QUARANTINE";
-  trust_score: number;
-  audited_at: string;
-  declared_ig_score: number;
-  computed_ig_score: number;
-  citations_count: number;
-  tier1_citations_count: number;
-  structured_fields_count: number;
-  derived_metrics_count: number;
-  human_spot_checked: boolean;
-  score_breakdown: IgScoreBreakdown;
-  evidence_quotes: AuditEvidenceQuote[];
-  adversarial_checks: string[];
-  contradictions: string[];
-  searchText: string;
-}
-
-const isMethodology = legal === "methodology";
-const telemetry: PublicAuditTelemetry | null = isMethodology ? getPublicAuditTelemetry() : null;
-
-const VERTICAL_HEX: Record<PilotVertical, string> = {
-  wattcheck: "#38bdf8",
-  puregram: "#34d399",
-  cyclegear: "#fbbf24",
-  hometech: "#2dd4bf",
-};
-
-const inspectorRecords: InspectorRecord[] = [];
-if (isMethodology) {
-  const allItems = getAllItems();
-  const allLogs = getAllAuditLogs();
-  const igMap = getIgAuditMap();
-  const logMap = new Map(allLogs.map((l) => [`${l.vertical}:${l.sku_slug}`, l]));
-
-  for (const item of allItems) {
-    const v = item.vertical as PilotVertical;
-    const key = `${v}:${item.slug}`;
-    const log = logMap.get(key);
-    if (!log) continue;
-    const igRec = igMap[key];
-    const locName = item.i18n[locale]?.name ?? item.i18n.en.name;
-    const enName = item.i18n.en.name;
-    const koName = item.i18n.ko?.name ?? "";
-    const catLabel = getCategoryLabel(item.category, locale);
-    const vLabel = VERTICAL_META[v].shortName[locale];
-    const cits = Array.isArray(item.citations) ? item.citations : [];
-    const t1Cits = cits.filter((c) => c.source_tier === 1).length;
-    const sb: IgScoreBreakdown = igRec?.score_breakdown ?? {
-      quantitative_specs: 0,
-      derived_metrics: 0,
-      real_world_caveats: 0,
-      citation_authority: 0,
-      localized_verification_signals: 0,
-    };
-
-    const quoteFields = log.evidence_quotes.map((q) => q.field).join(" ");
-    const searchText = [
-      item.slug,
-      v,
-      vLabel,
-      item.brand,
-      item.model_number,
-      item.category,
-      catLabel,
-      enName,
-      koName,
-      quoteFields,
-    ]
-      .join(" ")
-      .toLowerCase();
-
-    inspectorRecords.push({
-      key,
-      slug: item.slug,
-      vertical: v,
-      verticalLabel: vLabel,
-      category: item.category,
-      categoryLabel: catLabel,
-      brand: item.brand,
-      model_number: item.model_number,
-      name: locName,
-      itemHref: withBase(`/${locale}/${v}/item/${item.slug}/`),
-      verdict: log.verdict,
-      trust_score: log.trust_score,
-      audited_at: log.audited_at,
-      declared_ig_score: item.audit.info_gain_score,
-      computed_ig_score: igRec?.computed_ig_score ?? item.audit.info_gain_score,
-      citations_count: cits.length,
-      tier1_citations_count: t1Cits,
-      structured_fields_count: igRec?.structured_fields_count ?? 0,
-      derived_metrics_count: igRec?.derived_metrics_count ?? 0,
-      human_spot_checked: item.audit.human_spot_checked,
-      score_breakdown: sb,
-      evidence_quotes: log.evidence_quotes,
-      adversarial_checks: log.adversarial_checks,
-      contradictions: log.contradictions,
-      searchText,
-    });
-  }
-}
-
-const initialInspectorRecord = inspectorRecords[0] ?? null;
-
-// SVG chart geometry for 4-vertical quality distribution
-const svgScoreMin = 70;
-const svgScoreMax = 100;
-const svgPlotLeft = 172;
-const svgPlotRight = 516;
-const svgPlotWidth = svgPlotRight - svgPlotLeft;
-const svgCitLeft = 592;
-const svgCitRight = 764;
-const svgCitWidth = svgCitRight - svgCitLeft;
-
-function scoreToX(score: number): number {
-  const clamped = Math.max(svgScoreMin, Math.min(svgScoreMax, Number.isFinite(score) ? score : svgScoreMin));
-  return +(svgPlotLeft + ((clamped - svgScoreMin) / (svgScoreMax - svgScoreMin)) * svgPlotWidth).toFixed(1);
-}
-
-const verticalRows = telemetry
-  ? PILOT_VERTICALS.map((v) => telemetry.by_vertical[v])
-  : [];
-
-const maxVerticalCitations = Math.max(
-  60,
-  ...verticalRows.map((r) => Math.ceil((r.total_citations || 0) / 10) * 10)
-);
-const maxVerticalSkus = Math.max(1, ...verticalRows.map((r) => r.sku_count || 0));
-
-function citToW(count: number): number {
-  const safe = Math.max(0, Number.isFinite(count) ? count : 0);
-  return +Math.min(svgCitWidth, (safe / maxVerticalCitations) * svgCitWidth).toFixed(1);
-}
-
-function skuToW(count: number): number {
-  const safe = Math.max(0, Number.isFinite(count) ? count : 0);
-  return +Math.min(svgCitWidth, (safe / maxVerticalSkus) * svgCitWidth).toFixed(1);
-}
-
-const svgScoreTicks = [70, 75, 80, 85, 90, 95, 100];
-const svgCitTicks = [0, 20, 40, maxVerticalCitations];
-
-const lhTotal = telemetry ? Math.max(1, telemetry.link_health.total_unique_urls) : 1;
-const lhOkPct = telemetry ? +((telemetry.link_health.ok / lhTotal) * 100).toFixed(1) : 0;
-const lhRedirPct = telemetry ? +((telemetry.link_health.redirect / lhTotal) * 100).toFixed(1) : 0;
-const lhBotPct = telemetry ? +((telemetry.link_health.bot_challenge / lhTotal) * 100).toFixed(1) : 0;
-const lhDeadPct = telemetry ? +((telemetry.link_health.dead / lhTotal) * 100).toFixed(1) : 0;
-
-const linkHealthAudited = Boolean(
-  telemetry && telemetry.link_health.audited_at && telemetry.link_health.total_unique_urls > 0
-);
-const linkHealthPassed = Boolean(linkHealthAudited && telemetry!.link_health.dead === 0);
-const stage6Audited = Boolean(telemetry && telemetry.stage6_qa.audited_at);
-const stage6Passed = Boolean(stage6Audited && telemetry!.stage6_qa.overall_passed);
-const skuPassRatePct =
-  telemetry && telemetry.totals.skus_total > 0
-    ? +((telemetry.totals.skus_passed / telemetry.totals.skus_total) * 100).toFixed(1)
-    : 0;
-const allSkusPassed = Boolean(
-  telemetry &&
-    telemetry.totals.skus_total > 0 &&
-    telemetry.totals.skus_passed === telemetry.totals.skus_total &&
-    telemetry.totals.skus_failed === 0
-);
-const overallAuditPending = Boolean(
-  telemetry && !telemetry.overall_passed && (!stage6Audited || !linkHealthAudited)
-);
-const overallBadgeClass = telemetry?.overall_passed
-  ? "badge-pass"
-  : overallAuditPending
-    ? "badge-caution"
-    : "badge-fail";
-const overallDotClass = telemetry?.overall_passed
-  ? "bg-emerald-300"
-  : overallAuditPending
-    ? "bg-amber-300"
-    : "bg-rose-400";
-const overallGateLabel = telemetry?.overall_passed
-  ? isKo
-    ? `파이프라인 상태 ${telemetry.circuit_breaker.status} · 전체 게이트 통과`
-    : `PIPELINE ${telemetry.circuit_breaker.status} · ALL GATES PASSED`
-  : overallAuditPending
-    ? isKo
-      ? `파이프라인 상태 ${telemetry?.circuit_breaker.status ?? "PENDING"} · 감사 리포트 대기`
-      : `PIPELINE ${telemetry?.circuit_breaker.status ?? "PENDING"} · AUDIT PENDING`
-    : isKo
-      ? `파이프라인 상태 ${telemetry?.circuit_breaker.status ?? "FAIL"} · 게이트 실패`
-      : `PIPELINE ${telemetry?.circuit_breaker.status ?? "FAIL"} · GATE FAILED`;
-const circuitBreakerTextClass =
-  telemetry?.circuit_breaker.status === "GREEN"
-    ? "text-emerald-300"
-    : telemetry?.circuit_breaker.status === "YELLOW_HOLD" || telemetry?.circuit_breaker.status === "PENDING"
-      ? "text-amber-300"
-      : "text-rose-400";
-const linkGateBadgeClass = linkHealthPassed
-  ? "badge-pass"
-  : !linkHealthAudited
-    ? "badge-caution"
-    : "badge-fail";
-const linkGateBadgeLabel = linkHealthPassed
-  ? "0-404 GATE PASS"
-  : !linkHealthAudited
-    ? isKo
-      ? "링크 감사 대기"
-      : "AUDIT PENDING"
-    : isKo
-      ? `데드링크 ${telemetry!.link_health.dead}건 · 게이트 실패`
-      : `${telemetry!.link_health.dead} DEAD · GATE FAIL`;
-const deadBoxClass = linkHealthPassed
-  ? "border-emerald-800/50 bg-[#0d261a]"
-  : !linkHealthAudited
-    ? "border-amber-700/50 bg-[#291e09]"
-    : "border-rose-700/60 bg-[#2b1015]";
-const deadLabelClass = linkHealthPassed
-  ? "text-emerald-200"
-  : !linkHealthAudited
-    ? "text-amber-200"
-    : "text-rose-200";
-const deadDotClass = linkHealthPassed
-  ? "bg-emerald-300"
-  : !linkHealthAudited
-    ? "bg-amber-300"
-    : "bg-rose-400";
-const deadValueClass = linkHealthPassed
-  ? "text-emerald-300"
-  : !linkHealthAudited
-    ? "text-amber-300"
-    : "text-rose-300";
-
-function extractHost(urlStr: string): string {
-  try {
-    return new URL(urlStr).hostname.replace(/^www\./i, "");
-  } catch {
-    return "official-source";
-  }
-}
-
-const IG_RUBRIC_ROWS: Array<{
-  key: keyof IgScoreBreakdown;
-  max: number;
-  labelEn: string;
-  labelKo: string;
-}> = [
-  { key: "quantitative_specs", max: 28, labelEn: "Quantitative Specs", labelKo: "정량 스펙 밀도" },
-  { key: "derived_metrics", max: 24, labelEn: "Derived Metrics", labelKo: "파생 지표 연산" },
-  { key: "real_world_caveats", max: 18, labelEn: "Real-World Gotchas", labelKo: "실사용 함정(Gotchas)" },
-  { key: "citation_authority", max: 16, labelEn: "Citation Authority", labelKo: "원천 출처 권위" },
-  { key: "localized_verification_signals", max: 14, labelEn: "Verification Signals", labelKo: "다국어·검수 시그널" },
-];
-
-const inspectorUiCfg = {
-  locale,
-  showingPrefix: isKo ? "표시 중:" : "Showing",
-  ofText: isKo ? "/" : "of",
-  verifiedSuffix: isKo ? "종 검증 모델" : "verified SKUs",
-  openItemText: isKo ? "제품 상세 페이지 열기 →" : "Open Item Page →",
-  tier1Label: isKo ? "Tier 1 · 원천 스펙" : "Tier 1 · SSOT",
-  tier2Label: isKo ? "Tier 2 · 공인 DB" : "Tier 2 · Registry",
-  tier3Label: "Tier 3",
-  spotCheckedYes: isKo ? "표본 검수 완료" : "Human Spot-Checked",
-  spotCheckedNo: isKo ? "자동 파이프라인 검증" : "Automated Audit Pass",
-  zeroContradictions: isKo
-    ? "0건 — 미해결 모순 없음 (전체 불변식 통과)"
-    : "0 unresolved contradictions (all invariants passed)",
-  copiedJsonText: isKo ? "JSON 스냅샷 복사됨 ✓" : "Copied JSON ✓",
-  copyFailedText: isKo ? "복사 실패" : "Copy failed",
-  copyJsonBtnText: isKo ? "JSON 스냅샷 복사" : "Copy JSON Snapshot",
-  downloadedText: isKo ? "telemetry-summary.json 저장 완료 ✓" : "Downloaded telemetry-summary.json ✓",
-  downloadBtnText: isKo ? "telemetry-summary.json 다운로드" : "Download telemetry-summary.json",
-  rubricRows: IG_RUBRIC_ROWS.map((r) => ({
-    key: r.key,
-    max: r.max,
-    label: isKo ? r.labelKo : r.labelEn,
-  })),
-};
-
 const reporterCfg = {
   locale,
   repoIssuesUrl: "https://github.com/kbu3986/specmatrix-global/issues/new",
@@ -713,1187 +339,204 @@ const jsonLd = [
     <span class="font-medium text-white">{LEGAL_LABELS[legal][locale]}</span>
   </nav>
 
-  {isMethodology && telemetry ? (
-    <div id="telemetry-hub" data-config={safeJsonLd(inspectorUiCfg)} class="space-y-6">
-      <!-- Showcase Telemetry Hero -->
-      <header class="lab-card p-6 sm:p-8">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class={`${overallBadgeClass} font-mono`}>
-            <span class={`inline-block h-1.5 w-1.5 rounded-full ${overallDotClass}`} aria-hidden="true"></span>
-            {overallGateLabel}
-          </span>
-          <span class="badge-info font-mono uppercase">{legal}</span>
-          <span class="rounded border border-white/12 bg-[#111111] px-2 py-0.5 font-mono text-[11px] text-[#9a9a9a]">
-            {isKo ? "동기화:" : "SYNCED:"} {telemetry.generated_at.slice(0, 10)}
-          </span>
-        </div>
-
+  <div class="grid gap-8 lg:grid-cols-12">
+    <article class="lab-card space-y-6 p-6 sm:p-8 lg:col-span-9">
+      <header class="border-b border-white/10 pb-5">
+        <span class="badge-info font-mono uppercase">{legal}</span>
         <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
           {pageData.title}
         </h1>
-        <p class="mt-2 max-w-3xl text-sm leading-relaxed text-neutral-300">
-          {pageData.subtitle}
-        </p>
-
-        <div class="mt-5 flex flex-wrap items-center gap-2.5">
-          <a
-            href="#inspector"
-            class="inline-flex items-center gap-1.5 rounded-md bg-[#dafa9c] px-4 py-2 font-mono text-xs font-semibold text-[#0f0f0f] transition-colors hover:bg-[#e6ffba]"
-          >
-            <span>
-              {isKo
-                ? `${telemetry.totals.audit_logs_total}종 감사 로그 탐색 ↓`
-                : `Inspect ${telemetry.totals.audit_logs_total} Audit Logs ↓`}
-            </span>
-          </a>
-
-          <button
-            id="tel-download-btn"
-            type="button"
-            class="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-[#111111] px-3.5 py-2 font-mono text-xs font-semibold text-neutral-200 transition-colors hover:border-[#dafa9c]/60 hover:text-[#dafa9c]"
-          >
-            {inspectorUiCfg.downloadBtnText}
-          </button>
-
-          <button
-            id="tel-copy-btn"
-            type="button"
-            class="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-[#111111] px-3.5 py-2 font-mono text-xs font-semibold text-neutral-200 transition-colors hover:border-white/30 hover:text-white"
-          >
-            {inspectorUiCfg.copyJsonBtnText}
-          </button>
-
-          <span
-            id="tel-action-status"
-            role="status"
-            aria-live="polite"
-            class="font-mono text-xs text-emerald-300"
-          ></span>
-        </div>
+        <p class="mt-2 text-sm leading-relaxed text-neutral-300">{pageData.subtitle}</p>
       </header>
 
-      <!-- Live KPI Telemetry Strip (6 Deterministic Pipeline Metrics) -->
-      <section aria-label={isKo ? "실시간 파이프라인 핵심 지표" : "Live Pipeline Telemetry KPIs"}>
-        <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          <div class="lab-card p-4">
-            <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-              {isKo ? "검증 완료 SKU" : "VERIFIED SKUS"}
-            </div>
-            <div class={`kpi-value mt-1.5 font-mono text-xl font-bold ${allSkusPassed ? "text-emerald-300" : "text-rose-400"}`}>
-              {telemetry.totals.skus_passed}/{telemetry.totals.skus_total}
-            </div>
-            <div class="mt-1 font-mono text-[11px] text-[#9a9a9a]">
-              {allSkusPassed
-                ? isKo
-                  ? `100% 통과 · 모순 ${telemetry.totals.total_contradictions}건`
-                  : `100% PASS · ${telemetry.totals.total_contradictions} contradictions`
-                : isKo
-                  ? `${skuPassRatePct}% 통과 · 실패 ${telemetry.totals.skus_failed}건 · 모순 ${telemetry.totals.total_contradictions}건`
-                  : `${skuPassRatePct}% PASS · ${telemetry.totals.skus_failed} failed · ${telemetry.totals.total_contradictions} contradictions`}
-            </div>
-          </div>
-
-          <div class="lab-card p-4">
-            <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-              {isKo ? "서킷 브레이커" : "CIRCUIT BREAKER"}
-            </div>
-            <div class={`kpi-value mt-1.5 font-mono text-xl font-bold ${circuitBreakerTextClass}`}>
-              {telemetry.circuit_breaker.status}
-            </div>
-            <div class="mt-1 font-mono text-[11px] text-[#9a9a9a]">
-              {isKo
-                ? `격리 ${formatNum(telemetry.circuit_breaker.quarantine_ratio_pct, 1)}% (한도 ${telemetry.circuit_breaker.threshold_pct}%)`
-                : `${formatNum(telemetry.circuit_breaker.quarantine_ratio_pct, 1)}% quarantine (cap ${telemetry.circuit_breaker.threshold_pct}%)`}
-            </div>
-          </div>
-
-          <div class="lab-card p-4">
-            <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-              {isKo ? "평균 신뢰도 (TRUST)" : "MEAN TRUST SCORE"}
-            </div>
-            <div class="kpi-value mt-1.5 font-mono text-xl font-bold text-[#dafa9c]">
-              {formatNum(telemetry.totals.mean_trust_score, 2)}
-            </div>
-            <div class="mt-1 font-mono text-[11px] text-[#9a9a9a]">
-              {isKo
-                ? `범위 ${telemetry.totals.min_trust_score}–${telemetry.totals.max_trust_score} · 검산 ${telemetry.totals.total_adversarial_checks}건`
-                : `Range ${telemetry.totals.min_trust_score}–${telemetry.totals.max_trust_score} · ${telemetry.totals.total_adversarial_checks} checks`}
-            </div>
-          </div>
-
-          <div class="lab-card p-4">
-            <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-              {isKo ? "평균 SERP IG 점수" : "MEAN SERP IG SCORE"}
-            </div>
-            <div class="kpi-value mt-1.5 font-mono text-xl font-bold text-sky-300">
-              {formatNum(telemetry.totals.mean_ig_score, 2)}
-            </div>
-            <div class="mt-1 font-mono text-[11px] text-[#9a9a9a]">
-              {isKo
-                ? `실측 ${formatNum(telemetry.totals.mean_computed_ig_score, 1)} · VS ${telemetry.totals.vs_pairs_total}쌍`
-                : `Computed ${formatNum(telemetry.totals.mean_computed_ig_score, 1)} · ${telemetry.totals.vs_pairs_total} VS pairs`}
-            </div>
-          </div>
-
-          <div class="lab-card p-4">
-            <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-              {isKo ? "원천 링크 건전성" : "CITATION LINK HEALTH"}
-            </div>
-            <div class={`kpi-value mt-1.5 font-mono text-xl font-bold ${deadValueClass}`}>
-              {linkHealthAudited
-                ? `${telemetry.link_health.dead} ${isKo ? "데드링크" : "Dead"}`
-                : isKo
-                  ? "감사 대기"
-                  : "Pending"}
-            </div>
-            <div class="mt-1 font-mono text-[11px] text-[#9a9a9a]">
-              {isKo
-                ? `${telemetry.link_health.total_unique_urls} URL · ${telemetry.link_health.ok} OK · ${telemetry.link_health.redirect} 3xx`
-                : `${telemetry.link_health.total_unique_urls} URLs · ${telemetry.link_health.ok} OK · ${telemetry.link_health.redirect} 3xx`}
-            </div>
-          </div>
-
-          <div class="lab-card p-4">
-            <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-              {isKo ? "STAGE 6 정적 QA" : "STAGE 6 HTML QA"}
-            </div>
-            <div class={`kpi-value mt-1.5 font-mono text-xl font-bold ${stage6Passed ? "text-white" : !stage6Audited ? "text-amber-300" : "text-rose-400"}`}>
-              {stage6Audited
-                ? `${formatInt(telemetry.stage6_qa.html_files)} ${isKo ? "페이지" : "Pages"}`
-                : isKo
-                  ? "감사 대기"
-                  : "Pending"}
-            </div>
-            <div class="mt-1 font-mono text-[11px] text-[#9a9a9a]">
-              {stage6Passed
-                ? isKo
-                  ? `PASS · 링크 ${formatInt(telemetry.stage6_qa.internal_links_checked)} · JSON-LD ${formatInt(telemetry.stage6_qa.jsonld_blocks_checked)}`
-                  : `PASS · ${formatInt(telemetry.stage6_qa.internal_links_checked)} links · ${formatInt(telemetry.stage6_qa.jsonld_blocks_checked)} JSON-LD`
-                : !stage6Audited
-                  ? isKo
-                    ? "빌드 후 Stage 6 QA 실행 필요"
-                    : "Run Stage 6 QA after build"
-                  : isKo
-                    ? `FAIL · 결함 ${telemetry.stage6_qa.failures_count}건`
-                    : `FAIL · ${telemetry.stage6_qa.failures_count} failures`}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Secondary Telemetry: External Link Health & Authority Footprint -->
-      <section class="grid gap-4 lg:grid-cols-12" aria-label={isKo ? "링크 헬스 및 빌드 텔레메트리" : "Link Health and Build Footprint"}>
-        <div class="lab-card p-5 lg:col-span-7">
+      {legal === "contact" && (
+        <section
+          id="spec-discrepancy-form"
+          data-config={safeJsonLd(reporterCfg)}
+          class="rounded-lg border border-sky-700/50 bg-[#111111] p-5 space-y-4"
+          aria-labelledby="reporter-heading"
+        >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-                {isKo ? "외부 원천 URL 건전성 감사" : "EXTERNAL CITATION & LINK HEALTH AUDIT"}
-              </div>
-              <h2 class="mt-0.5 text-sm font-bold text-white">
-                {isKo
-                  ? `${telemetry.link_health.total_unique_urls}개 고유 URL 전수 점검 — 데드링크 ${telemetry.link_health.dead}건 (${telemetry.link_health.dead_rate_pct.toFixed(1)}%)`
-                  : `${telemetry.link_health.total_unique_urls} Unique URLs Audited — ${telemetry.link_health.dead} Dead Links (${telemetry.link_health.dead_rate_pct.toFixed(1)}%)`}
+              <span class="badge-pass font-mono text-[11px]">
+                {isKo ? "LIVE GITHUB ISSUE & MARKDOWN GENERATOR" : "LIVE GITHUB ISSUE & MARKDOWN GENERATOR"}
+              </span>
+              <h2 id="reporter-heading" class="mt-2 text-lg font-bold text-white">
+                {isKo ? "인터랙티브 스펙 오류 제보 폼" : "Interactive Spec Discrepancy Reporter"}
               </h2>
             </div>
-            <span class={`${linkGateBadgeClass} font-mono text-[10px]`}>
-              {linkGateBadgeLabel}
-            </span>
           </div>
 
-          <!-- Proportional Health Bar -->
-          <div
-            class="mt-3.5 flex h-2.5 w-full overflow-hidden rounded-full bg-[#242424]"
-            role="img"
-            aria-label={isKo
-              ? `URL 상태 분포: 정상 ${telemetry.link_health.ok}건, 리다이렉트 ${telemetry.link_health.redirect}건, 봇방어 ${telemetry.link_health.bot_challenge}건, 데드링크 ${telemetry.link_health.dead}건`
-              : `URL health distribution: ${telemetry.link_health.ok} OK, ${telemetry.link_health.redirect} redirect, ${telemetry.link_health.bot_challenge} bot challenge, ${telemetry.link_health.dead} dead`}
-          >
-            <div style={`width: ${lhOkPct}%`} class="bg-emerald-400"></div>
-            <div style={`width: ${lhRedirPct}%`} class="bg-sky-400"></div>
-            <div style={`width: ${lhBotPct}%`} class="bg-amber-400/80"></div>
-            {lhDeadPct > 0 && <div style={`width: ${lhDeadPct}%`} class="bg-rose-500"></div>}
-          </div>
-
-          <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 font-mono text-[11px]">
-            <div class="rounded border border-white/10 bg-[#111111] px-2.5 py-2">
-              <div class="flex items-center gap-1.5 text-[#9a9a9a]">
-                <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
-                <span>OK (200)</span>
-              </div>
-              <div class="mt-0.5 text-sm font-bold text-white">{telemetry.link_health.ok}</div>
-            </div>
-            <div class="rounded border border-white/10 bg-[#111111] px-2.5 py-2">
-              <div class="flex items-center gap-1.5 text-[#9a9a9a]">
-                <span class="h-2 w-2 rounded-full bg-sky-400"></span>
-                <span>Redirect</span>
-              </div>
-              <div class="mt-0.5 text-sm font-bold text-white">{telemetry.link_health.redirect}</div>
-            </div>
-            <div class="rounded border border-white/10 bg-[#111111] px-2.5 py-2">
-              <div class="flex items-center gap-1.5 text-[#9a9a9a]">
-                <span class="h-2 w-2 rounded-full bg-amber-400"></span>
-                <span>{isKo ? "WAF/봇차단" : "Bot WAF"}</span>
-              </div>
-              <div class="mt-0.5 text-sm font-bold text-white">{telemetry.link_health.bot_challenge}</div>
-            </div>
-            <div class={`rounded border px-2.5 py-2 ${deadBoxClass}`}>
-              <div class={`flex items-center gap-1.5 ${deadLabelClass}`}>
-                <span class={`h-2 w-2 rounded-full ${deadDotClass}`}></span>
-                <span>{isKo ? "데드 (404)" : "Dead (404)"}</span>
-              </div>
-              <div class={`mt-0.5 text-sm font-bold ${deadValueClass}`}>{telemetry.link_health.dead}</div>
-            </div>
-          </div>
-
-          <p class="mt-2.5 text-[11px] leading-relaxed text-[#9a9a9a]">
-            {linkHealthAudited
-              ? isKo
-                ? `원천 출처 ${telemetry.link_health.by_source_kind.citation.total}건(${telemetry.link_health.by_source_kind.citation.ok} 정상 · ${telemetry.link_health.by_source_kind.citation.redirect} 리다이렉트 · ${telemetry.link_health.by_source_kind.citation.bot_challenge} WAF), 항공사 규정 ${telemetry.link_health.by_source_kind.airline_policy.total}건, 리테일러 딥링크 ${telemetry.link_health.by_source_kind.coupang_deeplink.total}건 전수 점검 결과 404/DNS 장애 ${telemetry.link_health.dead}건.`
-                : `Audited ${telemetry.link_health.by_source_kind.citation.total} primary citations (${telemetry.link_health.by_source_kind.citation.ok} OK, ${telemetry.link_health.by_source_kind.citation.redirect} redirect, ${telemetry.link_health.by_source_kind.citation.bot_challenge} WAF), ${telemetry.link_health.by_source_kind.airline_policy.total} airline policies, and ${telemetry.link_health.by_source_kind.coupang_deeplink.total} store deeplinks with ${telemetry.link_health.dead} broken links.`
-              : isKo
-                ? "외부 링크 건전성 리포트(link-health-report.json)가 아직 생성되지 않았습니다."
-                : "External link health audit report (link-health-report.json) has not been generated yet."}
-          </p>
-        </div>
-
-        <div class="lab-card p-5 lg:col-span-5">
-          <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-            {isKo ? "근거 밀도 및 정적 빌드 건전성" : "EVIDENCE AUTHORITY & BUILD FOOTPRINT"}
-          </div>
-          <h2 class="mt-0.5 text-sm font-bold text-white">
-            {isKo ? "원천 인용 비율 · Stage 6 게이트 요약" : "Citation Authority & Stage 6 Gate Summary"}
-          </h2>
-
-          <dl class="mt-3.5 divide-y divide-white/10 font-mono text-xs">
-            <div class="flex items-center justify-between py-2">
-              <dt class="text-[#9a9a9a]">{isKo ? "총 공식 출처 (Tier-1 비중)" : "Total Citations (Tier-1 Ratio)"}</dt>
-              <dd class="font-bold text-[#dafa9c]">
-                {telemetry.totals.total_citations} ({telemetry.totals.tier1_citations} T1 · {formatNum(telemetry.totals.tier1_citation_ratio_pct, 1)}%)
-              </dd>
-            </div>
-            <div class="flex items-center justify-between py-2">
-              <dt class="text-[#9a9a9a]">{isKo ? "직접 데이터시트 인용문" : "Datasheet Evidence Quotes"}</dt>
-              <dd class="font-bold text-white">
-                {telemetry.totals.total_evidence_quotes} ({telemetry.totals.tier1_evidence_quotes} Tier-1)
-              </dd>
-            </div>
-            <div class="flex items-center justify-between py-2">
-              <dt class="text-[#9a9a9a]">{isKo ? "결정론적 물리·수학 검산" : "Deterministic Physics/Math Checks"}</dt>
-              <dd class={`font-bold ${allSkusPassed && telemetry.totals.total_contradictions === 0 ? "text-emerald-300" : "text-rose-400"}`}>
-                {telemetry.totals.total_adversarial_checks}{" "}
-                {allSkusPassed && telemetry.totals.total_contradictions === 0 ? "PASS" : "CHECK"}
-              </dd>
-            </div>
-            <div class="flex items-center justify-between py-2">
-              <dt class="text-[#9a9a9a]">{isKo ? "정적 배포 파일 여유율" : "Static Files Cap Headroom"}</dt>
-              <dd class="font-bold text-white">
-                {formatInt(telemetry.stage6_qa.total_files)} / {formatInt(telemetry.stage6_qa.max_total_files)}
-              </dd>
-            </div>
-            <div class="flex items-center justify-between py-2">
-              <dt class="text-[#9a9a9a]">{isKo ? "사이트맵 · 검색 인덱스" : "Sitemaps · Search Entries"}</dt>
-              <dd class="font-bold text-sky-300">
-                {telemetry.stage6_qa.sitemap_files_validated} XML · {telemetry.stage6_qa.search_index_entries} {isKo ? "항목" : "entries"}
-              </dd>
-            </div>
-          </dl>
-        </div>
-      </section>
-
-      <!-- Pure Inline SVG Vertical Quality Distribution Chart -->
-      <section class="lab-card min-w-0 p-5 sm:p-6" aria-labelledby="vertical-chart-heading">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div class="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-              {isKo ? "4대 버티컬 품질 분포 · 순수 인라인 SVG" : "VERTICAL QUALITY DISTRIBUTION · PURE INLINE SVG"}
-            </div>
-            <h2 id="vertical-chart-heading" class="mt-0.5 text-base font-bold text-white sm:text-lg">
-              {isKo
-                ? "버티컬별 SKU 수 · 평균 신뢰도 · 평균 IG · Tier-1 원천 출처 현황"
-                : "SKU Volume, Mean Trust Score, Mean IG Score & Tier-1 Citations by Vertical"}
-            </h2>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#9a9a9a]">
-            <span class="inline-flex items-center gap-1.5">
-              <span class="inline-block h-2.5 w-2.5 rounded-sm bg-[#dafa9c]"></span>
-              {isKo ? "평균 신뢰도 (Trust)" : "Mean Trust"}
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <span class="inline-block h-2.5 w-2.5 rounded-sm bg-[#38bdf8]"></span>
-              {isKo ? "평균 정보이득 (IG)" : "Mean IG"}
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <span class="inline-block h-2.5 w-2.5 rounded-sm bg-[#34d399]"></span>
-              {isKo ? "Tier-1 출처" : "Tier-1 Citations"}
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <span class="inline-block h-2.5 w-2.5 rounded-sm bg-[#475569]"></span>
-              {isKo ? "Tier-2/3 출처" : "Tier-2/3"}
-            </span>
-          </div>
-        </div>
-
-        <div class="mt-4 overflow-x-auto">
-          <svg
-            viewBox="0 0 880 318"
-            class="h-auto w-full min-w-[640px]"
-            role="img"
-            aria-label={isKo
-              ? `4대 버티컬 품질 분포 차트: ${verticalRows.map((r) => `${VERTICAL_META[r.vertical].shortName.ko} ${r.sku_count}종, 신뢰도 ${formatNum(r.mean_trust_score, 2)}, IG ${formatNum(r.mean_ig_score, 2)}, Tier-1 출처 ${r.tier1_citations}/${r.total_citations}`).join("; ")}`
-              : `Vertical quality distribution chart: ${verticalRows.map((r) => `${VERTICAL_META[r.vertical].shortName.en} ${r.sku_count} SKUs, mean Trust ${formatNum(r.mean_trust_score, 2)}, mean IG ${formatNum(r.mean_ig_score, 2)}, Tier-1 citations ${r.tier1_citations}/${r.total_citations}`).join("; ")}`}
-          >
-            <!-- Column Section Headers -->
-            <text
-              x="14"
-              y="20"
-              fill="#9a9a9a"
-              font-size="10.5"
-              font-weight="600"
-              font-family="DM Mono, ui-monospace, monospace"
-              letter-spacing="0.06em"
-            >
-              {isKo ? "버티컬 · SKU" : "VERTICAL · SKUS"}
-            </text>
-            <text
-              x={svgPlotLeft}
-              y="20"
-              fill="#9a9a9a"
-              font-size="10.5"
-              font-weight="600"
-              font-family="DM Mono, ui-monospace, monospace"
-              letter-spacing="0.06em"
-            >
-              {isKo ? "TRUST & SERP IG 점수 (70–100)" : "TRUST & SERP IG SCORE (70–100)"}
-            </text>
-            <text
-              x={svgCitLeft}
-              y="20"
-              fill="#9a9a9a"
-              font-size="10.5"
-              font-weight="600"
-              font-family="DM Mono, ui-monospace, monospace"
-              letter-spacing="0.06em"
-            >
-              {isKo ? "TIER-1 출처 · SKU 밀도" : "TIER-1 CITATIONS · SKU VOLUME"}
-            </text>
-
-            <!-- Gate Callout Labels -->
-            <text
-              x={scoreToX(75)}
-              y="38"
-              text-anchor="middle"
-              fill="#fbbf24"
-              font-size="9.5"
-              font-weight="600"
-              font-family="DM Mono, ui-monospace, monospace"
-            >
-              75 IG Gate
-            </text>
-            <text
-              x={scoreToX(95)}
-              y="38"
-              text-anchor="middle"
-              fill="#34d399"
-              font-size="9.5"
-              font-weight="600"
-              font-family="DM Mono, ui-monospace, monospace"
-            >
-              95 Trust Gate
-            </text>
-
-            <!-- Score Gridlines -->
-            {svgScoreTicks.map((tick) => {
-              const x = scoreToX(tick);
-              const isIgGate = tick === 75;
-              const isTrustGate = tick === 95;
-              return (
-                <g>
-                  <line
-                    x1={x}
-                    y1="44"
-                    x2={x}
-                    y2="282"
-                    stroke={isTrustGate ? "#10b981" : isIgGate ? "#f59e0b" : "rgba(255,255,255,0.08)"}
-                    stroke-width={isTrustGate || isIgGate ? "1.25" : "1"}
-                    stroke-dasharray={isTrustGate || isIgGate ? "4 3" : undefined}
-                    stroke-opacity={isTrustGate || isIgGate ? "0.7" : "1"}
-                  />
-                  <text
-                    x={x}
-                    y="300"
-                    text-anchor="middle"
-                    fill={isTrustGate ? "#7ee8b7" : isIgGate ? "#f8cc6b" : "#8f8f8f"}
-                    font-size="10"
-                    font-family="DM Mono, ui-monospace, monospace"
-                  >
-                    {tick}
-                  </text>
-                </g>
-              );
-            })}
-
-            <!-- Citation Gridlines -->
-            {svgCitTicks.map((tick) => {
-              const x = +(svgCitLeft + citToW(tick)).toFixed(1);
-              return (
-                <g>
-                  <line
-                    x1={x}
-                    y1="44"
-                    x2={x}
-                    y2="282"
-                    stroke="rgba(255,255,255,0.08)"
-                    stroke-width="1"
-                  />
-                  <text
-                    x={x}
-                    y="300"
-                    text-anchor="middle"
-                    fill="#8f8f8f"
-                    font-size="10"
-                    font-family="DM Mono, ui-monospace, monospace"
-                  >
-                    {tick}
-                  </text>
-                </g>
-              );
-            })}
-
-            <!-- 4 Vertical Telemetry Lanes -->
-            {verticalRows.map((row, idx) => {
-              const laneY = 48 + idx * 58;
-              const vColor = VERTICAL_HEX[row.vertical];
-              const trustEnd = scoreToX(row.mean_trust_score);
-              const igEnd = scoreToX(row.mean_ig_score);
-              const trustW = Math.max(4, +(trustEnd - svgPlotLeft).toFixed(1));
-              const igW = Math.max(4, +(igEnd - svgPlotLeft).toFixed(1));
-              const totalCitW = Math.max(4, citToW(row.total_citations));
-              const t1CitW = Math.max(4, citToW(row.tier1_citations));
-              const skuBarW = Math.max(4, skuToW(row.sku_count));
-
-              return (
-                <g>
-                  <rect
-                    x="8"
-                    y={laneY}
-                    width="864"
-                    height="50"
-                    rx="6"
-                    fill={idx % 2 === 0 ? "#141414" : "#111111"}
-                    stroke="rgba(255,255,255,0.07)"
-                  />
-                  <!-- Vertical Accent Strip -->
-                  <rect x="14" y={laneY + 9} width="3.5" height="32" rx="1.75" fill={vColor} />
-
-                  <!-- Vertical Title & SKU Count -->
-                  <text
-                    x="26"
-                    y={laneY + 22}
-                    fill="#ffffff"
-                    font-size="12.5"
-                    font-weight="700"
-                    font-family="Instrument Sans, sans-serif"
-                  >
-                    {VERTICAL_META[row.vertical].shortName[locale]}
-                  </text>
-                  <text
-                    x="26"
-                    y={laneY + 38}
-                    fill="#9a9a9a"
-                    font-size="10.5"
-                    font-family="DM Mono, ui-monospace, monospace"
-                  >
-                    {row.sku_count} SKUs · {row.evidence_quotes_count} {isKo ? "인용" : "quotes"}
-                  </text>
-
-                  <!-- Trust Bar -->
-                  <rect x={svgPlotLeft} y={laneY + 10} width={svgPlotWidth} height="11" rx="2.5" fill="#1e1e1e" />
-                  <rect x={svgPlotLeft} y={laneY + 10} width={trustW} height="11" rx="2.5" fill="#dafa9c" />
-                  <text
-                    x={svgPlotRight + 8}
-                    y={laneY + 19}
-                    fill="#dafa9c"
-                    font-size="10.5"
-                    font-weight="600"
-                    font-family="DM Mono, ui-monospace, monospace"
-                  >
-                    {formatNum(row.mean_trust_score, 2)}
-                  </text>
-
-                  <!-- IG Score Bar -->
-                  <rect x={svgPlotLeft} y={laneY + 28} width={svgPlotWidth} height="11" rx="2.5" fill="#1e1e1e" />
-                  <rect x={svgPlotLeft} y={laneY + 28} width={igW} height="11" rx="2.5" fill="#38bdf8" />
-                  <text
-                    x={svgPlotRight + 8}
-                    y={laneY + 37}
-                    fill="#93c5fd"
-                    font-size="10.5"
-                    font-weight="600"
-                    font-family="DM Mono, ui-monospace, monospace"
-                  >
-                    {formatNum(row.mean_ig_score, 2)}
-                  </text>
-
-                  <!-- Citations Stacked Bar (Total Tier-2/3 base + Tier-1 emerald overlay) -->
-                  <rect x={svgCitLeft} y={laneY + 10} width={svgCitWidth} height="11" rx="2.5" fill="#1e1e1e" />
-                  <rect x={svgCitLeft} y={laneY + 10} width={totalCitW} height="11" rx="2.5" fill="#475569" />
-                  <rect x={svgCitLeft} y={laneY + 10} width={t1CitW} height="11" rx="2.5" fill="#34d399" />
-                  <text
-                    x={svgCitRight + 8}
-                    y={laneY + 19}
-                    fill="#7ee8b7"
-                    font-size="10.5"
-                    font-weight="600"
-                    font-family="DM Mono, ui-monospace, monospace"
-                  >
-                    {row.tier1_citations}/{row.total_citations} T1
-                  </text>
-
-                  <!-- SKU Volume Micro-Bar -->
-                  <rect x={svgCitLeft} y={laneY + 29} width={svgCitWidth} height="9" rx="2.5" fill="#1e1e1e" />
-                  <rect x={svgCitLeft} y={laneY + 29} width={skuBarW} height="9" rx="2.5" fill={vColor} fill-opacity="0.85" />
-                  <text
-                    x={svgCitRight + 8}
-                    y={laneY + 37}
-                    fill="#9a9a9a"
-                    font-size="10"
-                    font-family="DM Mono, ui-monospace, monospace"
-                  >
-                    {formatNum(row.tier1_citation_ratio_pct, 1)}% · {row.sku_count} SKU
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-        </div>
-
-        <!-- Tabular Numeric Readout Table for Mobile & Precision Auditing -->
-        <div class="lab-table-wrap mt-4">
-          <table class="lab-table">
-            <thead>
-              <tr>
-                <th scope="col">{isKo ? "버티컬" : "Vertical"}</th>
-                <th scope="col">{isKo ? "SKU (통과)" : "SKUs (Pass)"}</th>
-                <th scope="col">{isKo ? "평균 신뢰도" : "Mean Trust"}</th>
-                <th scope="col">{isKo ? "신뢰도 범위" : "Trust Range"}</th>
-                <th scope="col">{isKo ? "평균 IG" : "Mean IG"}</th>
-                <th scope="col">{isKo ? "Tier-1 / 총 출처" : "Tier-1 / Citations"}</th>
-                <th scope="col">{isKo ? "근거 인용" : "Quotes"}</th>
-                <th scope="col">{isKo ? "불변식 검산" : "Checks"}</th>
-              </tr>
-            </thead>
-            <tbody class="font-mono text-xs">
-              {verticalRows.map((r) => (
-                <tr>
-                  <th scope="row" class="font-sans font-semibold text-white">
-                    <span class="inline-flex items-center gap-2">
-                      <span
-                        class="inline-block h-2 w-2 rounded-full"
-                        style={`background-color: ${VERTICAL_HEX[r.vertical]}`}
-                      ></span>
-                      {VERTICAL_META[r.vertical].shortName[locale]}
-                    </span>
-                  </th>
-                  <td class="text-emerald-300">{r.passed_count}/{r.sku_count}</td>
-                  <td class="font-bold text-[#dafa9c]">{formatNum(r.mean_trust_score, 2)}</td>
-                  <td class="text-[#9a9a9a]">{r.min_trust_score}–{r.max_trust_score}</td>
-                  <td class="font-semibold text-sky-300">{formatNum(r.mean_ig_score, 2)}</td>
-                  <td>
-                    <span class="font-semibold text-emerald-300">{r.tier1_citations}</span>
-                    <span class="text-[#9a9a9a]"> / {r.total_citations} ({formatNum(r.tier1_citation_ratio_pct, 1)}%)</span>
-                  </td>
-                  <td class="text-neutral-200">{r.evidence_quotes_count}</td>
-                  <td class="text-neutral-200">{r.adversarial_checks_count}</td>
-                </tr>
-              ))}
-              <tr class="bg-[#111111] font-bold text-white">
-                <th scope="row" class="font-sans font-bold text-white">
-                  {isKo ? "전체 합계 / 평균" : "All 4 Verticals"}
-                </th>
-                <td class="text-emerald-300">{telemetry.totals.skus_passed}/{telemetry.totals.skus_total}</td>
-                <td class="text-[#dafa9c]">{formatNum(telemetry.totals.mean_trust_score, 2)}</td>
-                <td class="text-[#9a9a9a]">{telemetry.totals.min_trust_score}–{telemetry.totals.max_trust_score}</td>
-                <td class="text-sky-300">{formatNum(telemetry.totals.mean_ig_score, 2)}</td>
-                <td>
-                  <span class="text-emerald-300">{telemetry.totals.tier1_citations}</span>
-                  <span class="text-[#9a9a9a]"> / {telemetry.totals.total_citations} ({formatNum(telemetry.totals.tier1_citation_ratio_pct, 1)}%)</span>
-                </td>
-                <td>{telemetry.totals.total_evidence_quotes}</td>
-                <td>{telemetry.totals.total_adversarial_checks}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- Interactive 72-SKU Audit Log Inspector -->
-      <section
-        id="inspector"
-        class="lab-card min-w-0 scroll-mt-24 p-5 sm:p-6"
-        aria-labelledby="inspector-heading"
-      >
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div class="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-              {isKo
-                ? `실시간 감사 로그 탐색기 · 검증 완료 ${inspectorRecords.length}종`
-                : `LIVE AUDIT LOG EXPLORER · ${inspectorRecords.length} VERIFIED SKUS`}
-            </div>
-            <h2 id="inspector-heading" class="mt-0.5 text-base font-bold text-white sm:text-lg">
-              {isKo
-                ? "72종 SKU 실시간 감사 로그 인스펙터"
-                : "Interactive 72-SKU Audit Log Inspector"}
-            </h2>
-          </div>
-          <span id="insp-count" class="rounded border border-white/12 bg-[#111111] px-2.5 py-1 font-mono text-xs text-[#d8d8d8]">
-            {isKo
-              ? `표시 중: ${inspectorRecords.length} / ${inspectorRecords.length}종 검증 모델`
-              : `Showing ${inspectorRecords.length} of ${inspectorRecords.length} verified SKUs`}
-          </span>
-        </div>
-
-        <!-- Filter & Search Controls -->
-        <div class="mt-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label={isKo ? "버티컬 필터" : "Filter by vertical"}>
-            <button
-              type="button"
-              data-insp-filter="all"
-              aria-pressed="true"
-              class="rounded border border-[#dafa9c] bg-[#dafa9c] px-2.5 py-1.5 font-mono text-xs font-semibold text-[#0f0f0f] transition-colors"
-            >
-              {isKo ? `전체 (${inspectorRecords.length})` : `All (${inspectorRecords.length})`}
-            </button>
-            {PILOT_VERTICALS.map((v) => {
-              const cnt = telemetry.by_vertical[v].sku_count;
-              return (
-                <button
-                  type="button"
-                  data-insp-filter={v}
-                  aria-pressed="false"
-                  class="rounded border border-white/15 bg-[#111111] px-2.5 py-1.5 font-mono text-xs font-medium text-neutral-300 transition-colors hover:border-white/30 hover:text-white"
-                >
-                  {VERTICAL_META[v].shortName[locale]} ({cnt})
-                </button>
-              );
-            })}
-          </div>
-
-          <div class="relative w-full md:max-w-xs">
-            <label for="insp-search" class="sr-only">
-              {isKo ? "SKU 검색" : "Search SKU"}
-            </label>
-            <input
-              id="insp-search"
-              type="search"
-              autocomplete="off"
-              placeholder={isKo ? "모델명·브랜드·슬러그·근거 필드 검색..." : "Search SKU, brand, model, or field..."}
-              class="w-full rounded-md border border-white/15 bg-[#111111] px-3 py-2 font-mono text-xs text-white placeholder:text-neutral-500 focus:border-[#dafa9c] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        <!-- Master-Detail Split Inspector -->
-        <div class="mt-4 grid gap-5 lg:grid-cols-12">
-          <!-- Left: 72-SKU List -->
-          <div class="lg:col-span-5">
-            <div
-              id="insp-list"
-              role="listbox"
-              aria-label={isKo ? "검증된 SKU 목록" : "Verified SKU audit log list"}
-              class="max-h-[560px] space-y-1.5 overflow-y-auto pr-1"
-            >
-              {inspectorRecords.map((rec, idx) => (
-                <button
-                  type="button"
-                  role="option"
-                  data-insp-key={rec.key}
-                  data-vertical={rec.vertical}
-                  data-search={rec.searchText}
-                  aria-selected={idx === 0 ? "true" : "false"}
-                  class:list={[
-                    "w-full rounded-md border px-3 py-2.5 text-left transition-colors",
-                    idx === 0
-                      ? "border-[#dafa9c]/70 bg-[#1b2214]"
-                      : "border-white/10 bg-[#111111] hover:border-white/25 hover:bg-[#191919]",
-                  ]}
-                >
-                  <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0 flex-1">
-                      <div class="flex items-center gap-1.5 font-mono text-[10px] text-[#9a9a9a]">
-                        <span
-                          class="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
-                          style={`background-color: ${VERTICAL_HEX[rec.vertical]}`}
-                        ></span>
-                        <span class="uppercase">{rec.verticalLabel}</span>
-                        <span>·</span>
-                        <span class="truncate">{rec.brand}</span>
-                      </div>
-                      <div class="mt-0.5 truncate text-xs font-bold text-white">
-                        {rec.name}
-                      </div>
-                    </div>
-                    <div class="flex shrink-0 flex-col items-end gap-0.5 font-mono text-[10px]">
-                      <span class="font-bold text-[#dafa9c]">T {rec.trust_score}</span>
-                      <span class="text-sky-300">IG {rec.declared_ig_score}</span>
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-            <div
-              id="insp-empty"
-              class="hidden rounded-md border border-white/10 bg-[#111111] p-6 text-center font-mono text-xs text-[#9a9a9a]"
-            >
-              {isKo ? "검색 조건과 일치하는 검증 SKU가 없습니다." : "No verified SKUs match your filter."}
-            </div>
-          </div>
-
-          <!-- Right: Selected SKU Live Audit Detail -->
-          {initialInspectorRecord && (
-            <div
-              id="insp-detail"
-              class="min-w-0 space-y-4 rounded-lg border border-white/12 bg-[#111111] p-5 lg:col-span-7"
-            >
-              <!-- Selected SKU Header -->
-              <div class="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4">
-                <div class="min-w-0">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <span id="insp-d-vertical" class="badge-info font-mono text-[10px] uppercase">
-                      {initialInspectorRecord.verticalLabel}
-                    </span>
-                    <span id="insp-d-category" class="rounded border border-white/12 bg-[#161616] px-2 py-0.5 font-mono text-[10px] text-neutral-300">
-                      {initialInspectorRecord.categoryLabel}
-                    </span>
-                    <span id="insp-d-model" class="font-mono text-[11px] text-[#9a9a9a]">
-                      {initialInspectorRecord.brand} · {initialInspectorRecord.model_number}
-                    </span>
-                  </div>
-                  <h3 id="insp-d-name" class="mt-2 text-lg font-bold text-white">
-                    {initialInspectorRecord.name}
-                  </h3>
-                  <div id="insp-d-slug" class="mt-0.5 font-mono text-[11px] text-[#9a9a9a]">
-                    {initialInspectorRecord.vertical}/{initialInspectorRecord.slug}
-                  </div>
-                </div>
-
-                <a
-                  id="insp-d-link"
-                  href={initialInspectorRecord.itemHref}
-                  class="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#dafa9c] px-3.5 py-2 font-mono text-xs font-semibold text-[#0f0f0f] transition-colors hover:bg-[#e6ffba]"
-                >
-                  {inspectorUiCfg.openItemText}
-                </a>
-              </div>
-
-              <!-- Selected SKU 4-Stat Strip -->
-              <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <div class="rounded border border-white/10 bg-[#161616] p-2.5">
-                  <div class="font-mono text-[10px] text-[#9a9a9a]">{isKo ? "판정" : "VERDICT"}</div>
-                  <div id="insp-d-verdict" class="mt-0.5 font-mono text-sm font-bold text-emerald-300">
-                    {initialInspectorRecord.verdict}
-                  </div>
-                </div>
-                <div class="rounded border border-white/10 bg-[#161616] p-2.5">
-                  <div class="font-mono text-[10px] text-[#9a9a9a]">{isKo ? "신뢰도" : "TRUST"}</div>
-                  <div id="insp-d-trust" class="mt-0.5 font-mono text-sm font-bold text-[#dafa9c]">
-                    {initialInspectorRecord.trust_score}/100
-                  </div>
-                </div>
-                <div class="rounded border border-white/10 bg-[#161616] p-2.5">
-                  <div class="font-mono text-[10px] text-[#9a9a9a]">{isKo ? "공식 출처" : "CITATIONS"}</div>
-                  <div id="insp-d-citations" class="mt-0.5 font-mono text-sm font-bold text-white">
-                    {initialInspectorRecord.citations_count} ({initialInspectorRecord.tier1_citations_count} T1)
-                  </div>
-                </div>
-                <div class="rounded border border-white/10 bg-[#161616] p-2.5">
-                  <div class="font-mono text-[10px] text-[#9a9a9a]">{isKo ? "감사일" : "AUDITED"}</div>
-                  <div id="insp-d-date" class="mt-0.5 font-mono text-sm font-bold text-white">
-                    {initialInspectorRecord.audited_at}
-                  </div>
-                </div>
-              </div>
-
-              <!-- SERP IG Breakdown Panel -->
-              <div class="rounded-md border border-white/10 bg-[#161616] p-3.5">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="font-mono text-[11px] font-bold uppercase tracking-wider text-white">
-                    {isKo ? "SERP 정보이득 (IG) 세부 점수 분해" : "SERP Information Gain (IG) Breakdown"}
-                  </div>
-                  <div class="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                    <span id="insp-d-ig-summary" class="text-sky-300 font-semibold">
-                      IG {initialInspectorRecord.declared_ig_score}/100 · {isKo ? "실측" : "Computed"} {initialInspectorRecord.computed_ig_score}/100
-                    </span>
-                    <span id="insp-d-spot" class="rounded border border-white/15 bg-[#111111] px-2 py-0.5 text-[10px] text-neutral-300">
-                      {initialInspectorRecord.human_spot_checked
-                        ? inspectorUiCfg.spotCheckedYes
-                        : inspectorUiCfg.spotCheckedNo}
-                    </span>
-                  </div>
-                </div>
-
-                <div id="insp-d-ig-bars" class="mt-3 grid gap-2 sm:grid-cols-2">
-                  {IG_RUBRIC_ROWS.map((rub) => {
-                    const val = initialInspectorRecord.score_breakdown[rub.key] ?? 0;
-                    const pct = Math.max(0, Math.min(100, Math.round((val / rub.max) * 100)));
-                    return (
-                      <div class="space-y-1">
-                        <div class="flex items-center justify-between font-mono text-[10px]">
-                          <span class="text-neutral-300">{isKo ? rub.labelKo : rub.labelEn}</span>
-                          <span class="font-semibold text-white">{val}/{rub.max}</span>
-                        </div>
-                        <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#262626]">
-                          <div style={`width: ${pct}%`} class="h-full rounded-full bg-[#38bdf8]"></div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div id="insp-d-meta" class="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2.5 font-mono text-[10px] text-[#9a9a9a]">
-                  <span>
-                    {isKo ? "정량 필드:" : "Structured fields:"} {initialInspectorRecord.structured_fields_count}
-                  </span>
-                  <span>·</span>
-                  <span>
-                    {isKo ? "파생 지표:" : "Derived metrics:"} {initialInspectorRecord.derived_metrics_count}
-                  </span>
-                  <span>·</span>
-                  <span>
-                    {isKo ? "모순:" : "Contradictions:"} {initialInspectorRecord.contradictions.length}
-                  </span>
-                </div>
-              </div>
-
-              <!-- Live Evidence Quotes -->
-              <div>
-                <h4 class="font-mono text-[11px] font-bold uppercase tracking-wider text-neutral-300">
-                  {isKo ? "원천 데이터시트 근거 인용 (evidence_quotes)" : "Primary Evidence Quotes (evidence_quotes)"}
-                </h4>
-                <div id="insp-d-quotes" class="mt-2 space-y-2">
-                  {initialInspectorRecord.evidence_quotes.map((q) => (
-                    <div class="rounded-md border border-white/10 bg-[#161616] p-3">
-                      <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex flex-wrap items-center gap-1.5">
-                          <span
-                            class:list={[
-                              "rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold",
-                              q.source_tier === 1
-                                ? "border-[#dafa9c]/40 bg-[#1a2212] text-[#dafa9c]"
-                                : "border-sky-700/60 bg-[#0f1f30] text-sky-200",
-                            ]}
-                          >
-                            {q.source_tier === 1
-                              ? inspectorUiCfg.tier1Label
-                              : q.source_tier === 2
-                                ? inspectorUiCfg.tier2Label
-                                : inspectorUiCfg.tier3Label}
-                          </span>
-                          <code class="rounded border border-white/12 bg-[#0f0f0f] px-1.5 py-0.5 font-mono text-[10px] text-neutral-200 break-all">
-                            {q.field}
-                          </code>
-                        </div>
-                        <a
-                          href={q.source_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="font-mono text-[10px] text-[#dafa9c] hover:underline"
-                        >
-                          {extractHost(q.source_url)} ↗
-                        </a>
-                      </div>
-                      <blockquote class="mt-2 border-l-2 border-[#dafa9c]/60 pl-2.5 text-xs leading-relaxed text-neutral-200">
-                        “{q.quote}”
-                      </blockquote>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <!-- Live Adversarial Checks -->
-              <div>
-                <h4 class="font-mono text-[11px] font-bold uppercase tracking-wider text-neutral-300">
-                  {isKo ? "결정론적 적대적 검산 (adversarial_checks)" : "Deterministic Adversarial Checks (adversarial_checks)"}
-                </h4>
-                <ul id="insp-d-checks" class="mt-2 space-y-1.5">
-                  {initialInspectorRecord.adversarial_checks.map((chk) => (
-                    <li class="flex items-start gap-2 rounded border border-white/10 bg-[#161616] px-3 py-2 text-xs leading-relaxed text-neutral-300">
-                      <span class="mt-0.5 shrink-0 rounded border border-emerald-700/60 bg-[#0d261a] px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-                        ✓ PASS
-                      </span>
-                      <span class="min-w-0 break-words">{chk}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <!-- Contradictions Footer -->
-              <div id="insp-d-contradictions" class="rounded border border-emerald-800/50 bg-[#0d261a] px-3 py-2 font-mono text-[11px] text-emerald-200">
-                {inspectorUiCfg.zeroContradictions}
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
-      <!-- Sanitized Public JSON Payloads for Client Inspector & Snapshot Export -->
-      <script id="telemetry-summary-data" type="application/json" set:html={safeJsonLd(telemetry)} />
-      <script id="audit-inspector-data" type="application/json" set:html={safeJsonLd(inspectorRecords)} />
-
-      <!-- Existing 4 Methodology Prose Sections + Trust Docs Sidebar -->
-      <div class="grid gap-8 lg:grid-cols-12">
-        <article class="lab-card space-y-6 p-6 sm:p-8 lg:col-span-9">
-          <div class="border-b border-white/10 pb-4">
-            <div class="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-              {isKo ? "6단계 파이프라인 표준 명세" : "6-STAGE VERIFICATION SPECIFICATION"}
-            </div>
-            <h2 class="mt-1 text-xl font-bold text-white">
-              {isKo ? "데이터 검증 원칙 및 발행 게이트 기준" : "Pipeline Standards & Publication Gates"}
-            </h2>
-          </div>
-
-          <div class="space-y-6">
-            {pageData.sections.map((sec) => (
-              <section class="space-y-2.5">
-                <h3 class="text-base font-bold text-white sm:text-lg">{sec.heading}</h3>
-                {sec.body.map((para) => (
-                  <p class="text-sm leading-relaxed text-neutral-300">{para}</p>
-                ))}
-              </section>
-            ))}
-          </div>
-
-          <footer class="border-t border-white/10 pt-4 font-mono text-xs text-neutral-400">
-            {isKo ? "최종 갱신일:" : "Last updated:"} {cfg.updatedAt} · SpecMatrix Global
-          </footer>
-        </article>
-
-        <aside class="lg:col-span-3">
-          <div class="lab-card p-4">
-            <h2 class="font-mono text-xs font-bold uppercase tracking-wider text-neutral-400">
-              {isKo ? "신뢰·정책 문서" : "Trust & Legal Docs"}
-            </h2>
-            <ul class="mt-3 space-y-1.5 text-sm">
-              {LEGAL_SLUGS.map((s) => (
-                <li>
-                  <a
-                    href={withBase(`/${locale}/${s}/`)}
-                    aria-current={s === legal ? "page" : undefined}
-                    class:list={[
-                      "block rounded-md px-3 py-2 font-medium transition-colors",
-                      s === legal
-                        ? "bg-[#dafa9c] font-semibold text-[#0f0f0f]"
-                        : "text-neutral-300 hover:bg-white/5 hover:text-white",
-                    ]}
-                  >
-                    {LEGAL_LABELS[s][locale]}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </aside>
-      </div>
-    </div>
-  ) : (
-    <div class="grid gap-8 lg:grid-cols-12">
-      <article class="lab-card space-y-6 p-6 sm:p-8 lg:col-span-9">
-        <header class="border-b border-white/10 pb-5">
-          <span class="badge-info font-mono uppercase">{legal}</span>
-          <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
-            {pageData.title}
-          </h1>
-          <p class="mt-2 text-sm leading-relaxed text-neutral-300">{pageData.subtitle}</p>
-        </header>
-
-        {legal === "contact" && (
-          <section
-            id="spec-discrepancy-form"
-            data-config={safeJsonLd(reporterCfg)}
-            class="rounded-lg border border-sky-700/50 bg-[#111111] p-5 space-y-4"
-            aria-labelledby="reporter-heading"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span class="badge-pass font-mono text-[11px]">
-                  {isKo ? "LIVE GITHUB ISSUE & MARKDOWN GENERATOR" : "LIVE GITHUB ISSUE & MARKDOWN GENERATOR"}
-                </span>
-                <h2 id="reporter-heading" class="mt-2 text-lg font-bold text-white">
-                  {isKo ? "인터랙티브 스펙 오류 제보 폼" : "Interactive Spec Discrepancy Reporter"}
-                </h2>
-              </div>
-            </div>
-
-            <div class="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label for="rep-vertical" class="block font-mono text-xs font-semibold uppercase text-neutral-400">
-                  {isKo ? "버티컬 (Vertical)" : "Vertical"}
-                </label>
-                <select
-                  id="rep-vertical"
-                  class="mt-1.5 w-full rounded-md border border-white/15 bg-[#161616] px-3 py-2 text-sm text-white [color-scheme:dark] focus:border-[#dafa9c] focus:outline-none"
-                >
-                  <option value="wattcheck">WattCheck (Power Bank / GaN / Airlines)</option>
-                  <option value="puregram">PureGram (Energy Gel / Electrolytes / Creatine)</option>
-                  <option value="cyclegear">CycleGear (Power Meter / GPS / Tires / Hookless)</option>
-                  <option value="hometech">HomeTech (MiniPC / NAS / UPS / Robot Vacuum)</option>
-                  <option value="tools">Tools / Live Compare / General</option>
-                </select>
-              </div>
-
-              <div>
-                <label for="rep-sku" class="block font-mono text-xs font-semibold uppercase text-neutral-400">
-                  {isKo ? "제품 슬러그 또는 페이지 경로" : "SKU Slug or Page Route"}
-                </label>
-                <input
-                  id="rep-sku"
-                  type="text"
-                  placeholder={isKo ? "예: apple-mac-mini-m4" : "e.g. apple-mac-mini-m4"}
-                  class="mt-1.5 w-full rounded-md border border-white/15 bg-[#161616] px-3 py-2 font-mono text-sm text-white placeholder:text-neutral-500 focus:border-[#dafa9c] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label for="rep-field" class="block font-mono text-xs font-semibold uppercase text-neutral-400">
-                  {isKo ? "오류 항목 선택" : "Specification Field"}
-                </label>
-                <select
-                  id="rep-field"
-                  class="mt-1.5 w-full rounded-md border border-white/15 bg-[#161616] px-3 py-2 text-sm text-white [color-scheme:dark] focus:border-[#dafa9c] focus:outline-none"
-                >
-                  <option value="Power / Wh / Wattage">
-                    {isKo ? "소비전력 / Wh / 출력 (W)" : "Power Draw / Wh / Wattage"}
-                  </option>
-                  <option value="Port Allocation / Protocols">
-                    {isKo ? "멀티포트 분배 / PD·PPS 프로토콜" : "Port Allocation / PD·PPS Protocols"}
-                  </option>
-                  <option value="Airline Carry-On Rule">
-                    {isKo ? "항공사 기내반입 / 국토부·CCC 규정" : "Airline Carry-On / MOLIT / CCC Rule"}
-                  </option>
-                  <option value="Nutrition Facts / Active Cost">
-                    {isKo ? "영양성분표 / 유효성분 함량" : "Nutrition Facts / Active Weight"}
-                  </option>
-                  <option value="Hookless / Bike Compatibility">
-                    {isKo ? "후크리스 공기압 / BB·구동계 호환" : "Hookless 5 bar / Bike Compatibility"}
-                  </option>
-                  <option value="UPS Waveform / 220V Voltage">
-                    {isKo ? "UPS 정현파 / 100-240V·220V 전압" : "UPS Waveform / 100-240V Voltage"}
-                  </option>
-                  <option value="MSRP / Discontinued Status">
-                    {isKo ? "공식 MSRP / 단종·후속 모델" : "Official MSRP / Discontinued Status"}
-                  </option>
-                  <option value="Other / Translation">
-                    {isKo ? "기타 / 번역·오탈자" : "Other / Localization"}
-                  </option>
-                </select>
-              </div>
-
-              <div>
-                <label for="rep-source" class="block font-mono text-xs font-semibold uppercase text-neutral-400">
-                  {isKo ? "공식 원천 출처 URL (Tier 1–2 권장)" : "Official Source URL (Tier 1–2 HTTPS)"}
-                </label>
-                <input
-                  id="rep-source"
-                  type="url"
-                  placeholder="https://manufacturer.com/manual.pdf"
-                  class="mt-1.5 w-full rounded-md border border-white/15 bg-[#161616] px-3 py-2 font-mono text-sm text-white placeholder:text-neutral-500 focus:border-[#dafa9c] focus:outline-none"
-                />
-              </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label for="rep-vertical" class="block font-mono text-xs font-semibold uppercase text-neutral-400">
+                {isKo ? "버티컬 (Vertical)" : "Vertical"}
+              </label>
+              <select
+                id="rep-vertical"
+                class="mt-1.5 w-full rounded-md border border-white/15 bg-[#161616] px-3 py-2 text-sm text-white [color-scheme:dark] focus:border-[#dafa9c] focus:outline-none"
+              >
+                <option value="wattcheck">WattCheck (Power Bank / GaN / Airlines)</option>
+                <option value="puregram">PureGram (Energy Gel / Electrolytes / Creatine)</option>
+                <option value="cyclegear">CycleGear (Power Meter / GPS / Tires / Hookless)</option>
+                <option value="hometech">HomeTech (MiniPC / NAS / UPS / Robot Vacuum)</option>
+                <option value="tools">Tools / Live Compare / General</option>
+              </select>
             </div>
 
             <div>
-              <label for="rep-details" class="block font-mono text-xs font-semibold uppercase text-neutral-400">
-                {isKo ? "현재 표기값 vs 공식 확인값 및 상세 설명" : "Current vs Official Verified Value & Notes"}
+              <label for="rep-sku" class="block font-mono text-xs font-semibold uppercase text-neutral-400">
+                {isKo ? "제품 슬러그 또는 페이지 경로" : "SKU Slug or Page Route"}
               </label>
-              <textarea
-                id="rep-details"
-                rows="3"
-                placeholder={isKo
-                  ? "예: 현재 Idle 9W로 표기되어 있으나 공식 v2 매뉴얼 p.14 기준 7.5W입니다."
-                  : "e.g. Listed idle power is 9W, but official rev.2 datasheet p.14 states 7.5W."}
-                class="mt-1.5 w-full rounded-md border border-white/15 bg-[#161616] px-3 py-2 text-sm text-white placeholder:text-neutral-500 focus:border-[#dafa9c] focus:outline-none"
-              ></textarea>
+              <input
+                id="rep-sku"
+                type="text"
+                placeholder={isKo ? "예: apple-mac-mini-m4" : "e.g. apple-mac-mini-m4"}
+                class="mt-1.5 w-full rounded-md border border-white/15 bg-[#161616] px-3 py-2 font-mono text-sm text-white placeholder:text-neutral-500 focus:border-[#dafa9c] focus:outline-none"
+              />
             </div>
 
-            <div class="rounded-md border border-white/10 bg-[#161616] p-3">
-              <div class="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-                {isKo ? "생성된 마크다운 미리보기" : "Generated Markdown Preview"}
-              </div>
-              <pre
-                id="rep-preview"
-                class="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-neutral-300"
-              ></pre>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-3 pt-1">
-              <a
-                id="rep-github-link"
-                href="https://github.com/kbu3986/specmatrix-global/issues/new"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-2 rounded-md bg-[#dafa9c] px-4 py-2.5 text-sm font-semibold text-[#0f0f0f] transition-colors hover:bg-[#e6ffba]"
+            <div>
+              <label for="rep-field" class="block font-mono text-xs font-semibold uppercase text-neutral-400">
+                {isKo ? "오류 항목 선택" : "Specification Field"}
+              </label>
+              <select
+                id="rep-field"
+                class="mt-1.5 w-full rounded-md border border-white/15 bg-[#161616] px-3 py-2 text-sm text-white [color-scheme:dark] focus:border-[#dafa9c] focus:outline-none"
               >
-                <span>{isKo ? "GitHub 정정 이슈 바로 열기 ↗" : "Open Pre-Filled GitHub Issue ↗"}</span>
-              </a>
-
-              <button
-                id="rep-copy-btn"
-                type="button"
-                class="inline-flex items-center gap-2 rounded-md border border-white/15 bg-[#161616] px-4 py-2.5 text-sm font-semibold text-neutral-200 transition-colors hover:border-white/30 hover:text-white"
-              >
-                {reporterCfg.copyBtnText}
-              </button>
+                <option value="Power / Wh / Wattage">
+                  {isKo ? "소비전력 / Wh / 출력 (W)" : "Power Draw / Wh / Wattage"}
+                </option>
+                <option value="Port Allocation / Protocols">
+                  {isKo ? "멀티포트 분배 / PD·PPS 프로토콜" : "Port Allocation / PD·PPS Protocols"}
+                </option>
+                <option value="Airline Carry-On Rule">
+                  {isKo ? "항공사 기내반입 / 국토부·CCC 규정" : "Airline Carry-On / MOLIT / CCC Rule"}
+                </option>
+                <option value="Nutrition Facts / Active Cost">
+                  {isKo ? "영양성분표 / 유효성분 함량" : "Nutrition Facts / Active Weight"}
+                </option>
+                <option value="Hookless / Bike Compatibility">
+                  {isKo ? "후크리스 공기압 / BB·구동계 호환" : "Hookless 5 bar / Bike Compatibility"}
+                </option>
+                <option value="UPS Waveform / 220V Voltage">
+                  {isKo ? "UPS 정현파 / 100-240V·220V 전압" : "UPS Waveform / 100-240V Voltage"}
+                </option>
+                <option value="MSRP / Discontinued Status">
+                  {isKo ? "공식 MSRP / 단종·후속 모델" : "Official MSRP / Discontinued Status"}
+                </option>
+                <option value="Other / Translation">
+                  {isKo ? "기타 / 번역·오탈자" : "Other / Localization"}
+                </option>
+              </select>
             </div>
-          </section>
-        )}
 
-        <div class="space-y-6">
-          {pageData.sections.map((sec) => (
-            <section class="space-y-2.5">
-              <h2 class="text-lg font-bold text-white">{sec.heading}</h2>
-              {sec.body.map((para) => (
-                <p class="text-sm leading-relaxed text-neutral-300">{para}</p>
-              ))}
-            </section>
-          ))}
-        </div>
+            <div>
+              <label for="rep-source" class="block font-mono text-xs font-semibold uppercase text-neutral-400">
+                {isKo ? "공식 원천 출처 URL (Tier 1–2 권장)" : "Official Source URL (Tier 1–2 HTTPS)"}
+              </label>
+              <input
+                id="rep-source"
+                type="url"
+                placeholder="https://manufacturer.com/manual.pdf"
+                class="mt-1.5 w-full rounded-md border border-white/15 bg-[#161616] px-3 py-2 font-mono text-sm text-white placeholder:text-neutral-500 focus:border-[#dafa9c] focus:outline-none"
+              />
+            </div>
+          </div>
 
-        <footer class="border-t border-white/10 pt-4 font-mono text-xs text-neutral-400">
-          {isKo ? "최종 갱신일:" : "Last updated:"} {cfg.updatedAt} · SpecMatrix Global
-        </footer>
-      </article>
+          <div>
+            <label for="rep-details" class="block font-mono text-xs font-semibold uppercase text-neutral-400">
+              {isKo ? "현재 표기값 vs 공식 확인값 및 상세 설명" : "Current vs Official Verified Value & Notes"}
+            </label>
+            <textarea
+              id="rep-details"
+              rows="3"
+              placeholder={isKo
+                ? "예: 현재 Idle 9W로 표기되어 있으나 공식 v2 매뉴얼 p.14 기준 7.5W입니다."
+                : "e.g. Listed idle power is 9W, but official rev.2 datasheet p.14 states 7.5W."}
+              class="mt-1.5 w-full rounded-md border border-white/15 bg-[#161616] px-3 py-2 text-sm text-white placeholder:text-neutral-500 focus:border-[#dafa9c] focus:outline-none"
+            ></textarea>
+          </div>
 
-      <aside class="lg:col-span-3">
-        <div class="lab-card p-4">
-          <h2 class="font-mono text-xs font-bold uppercase tracking-wider text-neutral-400">
-            {isKo ? "신뢰·정책 문서" : "Trust & Legal Docs"}
-          </h2>
-          <ul class="mt-3 space-y-1.5 text-sm">
-            {LEGAL_SLUGS.map((s) => (
-              <li>
-                <a
-                  href={withBase(`/${locale}/${s}/`)}
-                  aria-current={s === legal ? "page" : undefined}
-                  class:list={[
-                    "block rounded-md px-3 py-2 font-medium transition-colors",
-                    s === legal
-                      ? "bg-[#dafa9c] font-semibold text-[#0f0f0f]"
-                      : "text-neutral-300 hover:bg-white/5 hover:text-white",
-                  ]}
-                >
-                  {LEGAL_LABELS[s][locale]}
-                </a>
-              </li>
+          <div class="rounded-md border border-white/10 bg-[#161616] p-3">
+            <div class="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+              {isKo ? "생성된 마크다운 미리보기" : "Generated Markdown Preview"}
+            </div>
+            <pre
+              id="rep-preview"
+              class="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-neutral-300"
+            ></pre>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3 pt-1">
+            <a
+              id="rep-github-link"
+              href="https://github.com/kbu3986/specmatrix-global/issues/new"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-2 rounded-md bg-[#dafa9c] px-4 py-2.5 text-sm font-semibold text-[#0f0f0f] transition-colors hover:bg-[#e6ffba]"
+            >
+              <span>{isKo ? "GitHub 정정 이슈 바로 열기 ↗" : "Open Pre-Filled GitHub Issue ↗"}</span>
+            </a>
+
+            <button
+              id="rep-copy-btn"
+              type="button"
+              class="inline-flex items-center gap-2 rounded-md border border-white/15 bg-[#161616] px-4 py-2.5 text-sm font-semibold text-neutral-200 transition-colors hover:border-white/30 hover:text-white"
+            >
+              {reporterCfg.copyBtnText}
+            </button>
+          </div>
+        </section>
+      )}
+
+      <div class="space-y-6">
+        {pageData.sections.map((sec) => (
+          <section class="space-y-2.5">
+            <h2 class="text-lg font-bold text-white">{sec.heading}</h2>
+            {sec.body.map((para) => (
+              <p class="text-sm leading-relaxed text-neutral-300">{para}</p>
             ))}
-          </ul>
-        </div>
-      </aside>
-    </div>
-  )}
+          </section>
+        ))}
+      </div>
+
+      <footer class="border-t border-white/10 pt-4 font-mono text-xs text-neutral-400">
+        {isKo ? "최종 갱신일:" : "Last updated:"} {cfg.updatedAt} · SpecMatrix Global
+      </footer>
+    </article>
+
+    <aside class="lg:col-span-3">
+      <div class="lab-card p-4">
+        <h2 class="font-mono text-xs font-bold uppercase tracking-wider text-neutral-400">
+          {isKo ? "신뢰·정책 문서" : "Trust & Legal Docs"}
+        </h2>
+        <ul class="mt-3 space-y-1.5 text-sm">
+          {LEGAL_SLUGS.map((s) => (
+            <li>
+              <a
+                href={withBase(`/${locale}/${s}/`)}
+                aria-current={s === legal ? "page" : undefined}
+                class:list={[
+                  "block rounded-md px-3 py-2 font-medium transition-colors",
+                  s === legal
+                    ? "bg-[#dafa9c] font-semibold text-[#0f0f0f]"
+                    : "text-neutral-300 hover:bg-white/5 hover:text-white",
+                ]}
+              >
+                {LEGAL_LABELS[s][locale]}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </aside>
+  </div>
 </BaseLayout>
 
 <script>
   import { copyToClipboard } from "../../lib/clipboard";
+  import { trackEvent } from "../../lib/client-utils";
 
   interface ReporterCfg {
     locale?: string;
@@ -1903,505 +546,6 @@ const jsonLd = [
     copyBtnText?: string;
   }
 
-  interface ClientQuote {
-    field: string;
-    quote: string;
-    source_url: string;
-    source_tier: number;
-  }
-
-  interface ClientInspectorRecord {
-    key: string;
-    slug: string;
-    vertical: string;
-    verticalLabel: string;
-    categoryLabel: string;
-    brand: string;
-    model_number: string;
-    name: string;
-    itemHref: string;
-    verdict: string;
-    trust_score: number;
-    audited_at: string;
-    declared_ig_score: number;
-    computed_ig_score: number;
-    citations_count: number;
-    tier1_citations_count: number;
-    structured_fields_count: number;
-    derived_metrics_count: number;
-    human_spot_checked: boolean;
-    score_breakdown: Record<string, number>;
-    evidence_quotes: ClientQuote[];
-    adversarial_checks: string[];
-    contradictions: string[];
-    searchText: string;
-  }
-
-  interface InspectorUiCfg {
-    locale?: string;
-    showingPrefix?: string;
-    ofText?: string;
-    verifiedSuffix?: string;
-    openItemText?: string;
-    tier1Label?: string;
-    tier2Label?: string;
-    tier3Label?: string;
-    spotCheckedYes?: string;
-    spotCheckedNo?: string;
-    zeroContradictions?: string;
-    copiedJsonText?: string;
-    copyFailedText?: string;
-    copyJsonBtnText?: string;
-    downloadedText?: string;
-    downloadBtnText?: string;
-    rubricRows?: Array<{ key: string; max: number; label: string }>;
-  }
-
-  const trackEvent = (name: string, params?: Record<string, unknown>) => {
-    const w = window as unknown as {
-      smTrack?: (ev: string, p?: Record<string, unknown>) => void;
-    };
-    if (typeof w.smTrack === "function") w.smTrack(name, params);
-  };
-
-  // 1. Live Verification & Pipeline Telemetry Hub (methodology)
-  (() => {
-    const hub = document.getElementById("telemetry-hub");
-    if (!hub) return;
-
-    let ui: InspectorUiCfg = {};
-    try {
-      ui = JSON.parse(hub.getAttribute("data-config") || "{}") as InspectorUiCfg;
-    } catch {
-      ui = {};
-    }
-
-    const summaryScript = document.getElementById("telemetry-summary-data");
-    const recordsScript = document.getElementById("audit-inspector-data");
-
-    let summaryJsonText = "{}";
-    if (summaryScript?.textContent) {
-      try {
-        const parsedSummary = JSON.parse(summaryScript.textContent);
-        summaryJsonText = `${JSON.stringify(parsedSummary, null, 2)}\n`;
-      } catch {
-        summaryJsonText = "{}\n";
-      }
-    }
-
-    let records: ClientInspectorRecord[] = [];
-    if (recordsScript?.textContent) {
-      try {
-        const parsed = JSON.parse(recordsScript.textContent);
-        if (Array.isArray(parsed)) records = parsed as ClientInspectorRecord[];
-      } catch {
-        records = [];
-      }
-    }
-    const recordMap = new Map<string, ClientInspectorRecord>();
-    for (const r of records) {
-      recordMap.set(r.key, r);
-    }
-
-    // Download & Copy sanitized telemetry-summary.json
-    const dlBtn = document.getElementById("tel-download-btn") as HTMLButtonElement | null;
-    const copyBtn = document.getElementById("tel-copy-btn") as HTMLButtonElement | null;
-    const statusEl = document.getElementById("tel-action-status");
-
-    let statusTimer: number | undefined;
-    const flashStatus = (msg: string, isErr = false) => {
-      if (!statusEl) return;
-      if (statusTimer !== undefined) window.clearTimeout(statusTimer);
-      statusEl.textContent = msg;
-      statusEl.className = isErr
-        ? "font-mono text-xs text-rose-300"
-        : "font-mono text-xs text-emerald-300";
-      statusTimer = window.setTimeout(() => {
-        statusEl.textContent = "";
-      }, 2600);
-    };
-
-    if (dlBtn) {
-      dlBtn.addEventListener("click", () => {
-        try {
-          const blob = new Blob([summaryJsonText], { type: "application/json;charset=utf-8" });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = "telemetry-summary.json";
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-          flashStatus(ui.downloadedText || "Downloaded telemetry-summary.json ✓");
-          trackEvent("telemetry_json_download", { locale: ui.locale || "en" });
-        } catch {
-          flashStatus(ui.copyFailedText || "Download failed", true);
-        }
-      });
-    }
-
-    if (copyBtn) {
-      let resetTimer: number | undefined;
-      copyBtn.addEventListener("click", async () => {
-        const ok = await copyToClipboard(summaryJsonText);
-        if (resetTimer !== undefined) window.clearTimeout(resetTimer);
-        if (ok) {
-          copyBtn.textContent = ui.copiedJsonText || "Copied JSON ✓";
-          copyBtn.classList.add("border-emerald-700/60", "text-emerald-200", "bg-[#0d261a]");
-          flashStatus(ui.copiedJsonText || "Copied JSON ✓");
-          trackEvent("telemetry_json_copy", { locale: ui.locale || "en" });
-        } else {
-          copyBtn.textContent = ui.copyFailedText || "Copy failed";
-          copyBtn.classList.add("border-rose-700/60", "text-rose-200", "bg-[#2c1014]");
-          flashStatus(ui.copyFailedText || "Copy failed", true);
-        }
-        resetTimer = window.setTimeout(() => {
-          copyBtn.textContent = ui.copyJsonBtnText || "Copy JSON Snapshot";
-          copyBtn.classList.remove(
-            "border-emerald-700/60",
-            "text-emerald-200",
-            "bg-[#0d261a]",
-            "border-rose-700/60",
-            "text-rose-200",
-            "bg-[#2c1014]"
-          );
-        }, 2200);
-      });
-    }
-
-    // 72-SKU Audit Log Inspector interactivity
-    const filterButtons = Array.from(
-      hub.querySelectorAll<HTMLButtonElement>("button[data-insp-filter]")
-    );
-    const searchInput = document.getElementById("insp-search") as HTMLInputElement | null;
-    const listWrap = document.getElementById("insp-list");
-    const listButtons = listWrap
-      ? Array.from(listWrap.querySelectorAll<HTMLButtonElement>("button[data-insp-key]"))
-      : [];
-    const emptyEl = document.getElementById("insp-empty");
-    const countEl = document.getElementById("insp-count");
-
-    const dVertical = document.getElementById("insp-d-vertical");
-    const dCategory = document.getElementById("insp-d-category");
-    const dModel = document.getElementById("insp-d-model");
-    const dName = document.getElementById("insp-d-name");
-    const dSlug = document.getElementById("insp-d-slug");
-    const dLink = document.getElementById("insp-d-link") as HTMLAnchorElement | null;
-    const dVerdict = document.getElementById("insp-d-verdict");
-    const dTrust = document.getElementById("insp-d-trust");
-    const dCitations = document.getElementById("insp-d-citations");
-    const dDate = document.getElementById("insp-d-date");
-    const dIgSummary = document.getElementById("insp-d-ig-summary");
-    const dSpot = document.getElementById("insp-d-spot");
-    const dIgBars = document.getElementById("insp-d-ig-bars");
-    const dMeta = document.getElementById("insp-d-meta");
-    const dQuotes = document.getElementById("insp-d-quotes");
-    const dChecks = document.getElementById("insp-d-checks");
-    const dContradictions = document.getElementById("insp-d-contradictions");
-
-    let activeVertical = "all";
-    let selectedKey = records[0]?.key || "";
-    const isKoClient = ui.locale === "ko";
-
-    function hostOf(urlStr: string): string {
-      try {
-        return new URL(urlStr).hostname.replace(/^www\./i, "");
-      } catch {
-        return "official-source";
-      }
-    }
-
-    function selectSku(key: string, fromUser = false) {
-      const rec = recordMap.get(key);
-      if (!rec) return;
-      selectedKey = key;
-
-      for (const btn of listButtons) {
-        const isSelected = btn.getAttribute("data-insp-key") === key;
-        btn.setAttribute("aria-selected", isSelected ? "true" : "false");
-        if (isSelected) {
-          btn.classList.remove("border-white/10", "bg-[#111111]", "hover:border-white/25", "hover:bg-[#191919]");
-          btn.classList.add("border-[#dafa9c]/70", "bg-[#1b2214]");
-        } else {
-          btn.classList.remove("border-[#dafa9c]/70", "bg-[#1b2214]");
-          btn.classList.add("border-white/10", "bg-[#111111]", "hover:border-white/25", "hover:bg-[#191919]");
-        }
-      }
-
-      if (dVertical) dVertical.textContent = rec.verticalLabel;
-      if (dCategory) dCategory.textContent = rec.categoryLabel;
-      if (dModel) dModel.textContent = `${rec.brand} · ${rec.model_number}`;
-      if (dName) dName.textContent = rec.name;
-      if (dSlug) dSlug.textContent = `${rec.vertical}/${rec.slug}`;
-      if (dLink) dLink.setAttribute("href", rec.itemHref);
-      if (dVerdict) {
-        dVerdict.textContent = rec.verdict;
-        dVerdict.className =
-          rec.verdict === "PASS"
-            ? "mt-0.5 font-mono text-sm font-bold text-emerald-300"
-            : "mt-0.5 font-mono text-sm font-bold text-rose-300";
-      }
-      if (dTrust) dTrust.textContent = `${rec.trust_score}/100`;
-      if (dCitations) dCitations.textContent = `${rec.citations_count} (${rec.tier1_citations_count} T1)`;
-      if (dDate) dDate.textContent = rec.audited_at;
-      if (dIgSummary) {
-        dIgSummary.textContent = `IG ${rec.declared_ig_score}/100 · ${isKoClient ? "실측" : "Computed"} ${rec.computed_ig_score}/100`;
-      }
-      if (dSpot) {
-        dSpot.textContent = rec.human_spot_checked
-          ? ui.spotCheckedYes || "Human Spot-Checked"
-          : ui.spotCheckedNo || "Automated Audit Pass";
-      }
-
-      if (dIgBars && Array.isArray(ui.rubricRows)) {
-        dIgBars.textContent = "";
-        for (const rub of ui.rubricRows) {
-          const val = Number(rec.score_breakdown?.[rub.key] ?? 0);
-          const safeVal = Number.isFinite(val) ? val : 0;
-          const pct = Math.max(0, Math.min(100, Math.round((safeVal / rub.max) * 100)));
-
-          const wrap = document.createElement("div");
-          wrap.className = "space-y-1";
-
-          const top = document.createElement("div");
-          top.className = "flex items-center justify-between font-mono text-[10px]";
-
-          const lbl = document.createElement("span");
-          lbl.className = "text-neutral-300";
-          lbl.textContent = rub.label;
-
-          const scoreSpan = document.createElement("span");
-          scoreSpan.className = "font-semibold text-white";
-          scoreSpan.textContent = `${safeVal}/${rub.max}`;
-
-          top.appendChild(lbl);
-          top.appendChild(scoreSpan);
-
-          const track = document.createElement("div");
-          track.className = "h-1.5 w-full overflow-hidden rounded-full bg-[#262626]";
-
-          const fill = document.createElement("div");
-          fill.className = "h-full rounded-full bg-[#38bdf8]";
-          fill.style.width = `${pct}%`;
-
-          track.appendChild(fill);
-          wrap.appendChild(top);
-          wrap.appendChild(track);
-          dIgBars.appendChild(wrap);
-        }
-      }
-
-      if (dMeta) {
-        dMeta.textContent = "";
-        const parts = [
-          `${isKoClient ? "정량 필드:" : "Structured fields:"} ${rec.structured_fields_count}`,
-          `${isKoClient ? "파생 지표:" : "Derived metrics:"} ${rec.derived_metrics_count}`,
-          `${isKoClient ? "모순:" : "Contradictions:"} ${rec.contradictions.length}`,
-        ];
-        parts.forEach((p, idx) => {
-          if (idx > 0) {
-            const sep = document.createElement("span");
-            sep.textContent = "·";
-            dMeta.appendChild(sep);
-          }
-          const span = document.createElement("span");
-          span.textContent = p;
-          dMeta.appendChild(span);
-        });
-      }
-
-      if (dQuotes) {
-        dQuotes.textContent = "";
-        for (const q of rec.evidence_quotes) {
-          const card = document.createElement("div");
-          card.className = "rounded-md border border-white/10 bg-[#161616] p-3";
-
-          const topRow = document.createElement("div");
-          topRow.className = "flex flex-wrap items-center justify-between gap-2";
-
-          const badges = document.createElement("div");
-          badges.className = "flex flex-wrap items-center gap-1.5";
-
-          const tierBadge = document.createElement("span");
-          tierBadge.className =
-            q.source_tier === 1
-              ? "rounded border border-[#dafa9c]/40 bg-[#1a2212] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#dafa9c]"
-              : "rounded border border-sky-700/60 bg-[#0f1f30] px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-200";
-          tierBadge.textContent =
-            q.source_tier === 1
-              ? ui.tier1Label || "Tier 1 · SSOT"
-              : q.source_tier === 2
-                ? ui.tier2Label || "Tier 2 · Registry"
-                : ui.tier3Label || "Tier 3";
-
-          const fieldBadge = document.createElement("code");
-          fieldBadge.className =
-            "rounded border border-white/12 bg-[#0f0f0f] px-1.5 py-0.5 font-mono text-[10px] text-neutral-200 break-all";
-          fieldBadge.textContent = q.field;
-
-          badges.appendChild(tierBadge);
-          badges.appendChild(fieldBadge);
-          topRow.appendChild(badges);
-
-          if (typeof q.source_url === "string" && /^https:\/\//i.test(q.source_url)) {
-            const link = document.createElement("a");
-            link.href = q.source_url;
-            link.target = "_blank";
-            link.rel = "noopener noreferrer";
-            link.className = "font-mono text-[10px] text-[#dafa9c] hover:underline";
-            link.textContent = `${hostOf(q.source_url)} ↗`;
-            topRow.appendChild(link);
-          }
-
-          const bq = document.createElement("blockquote");
-          bq.className =
-            "mt-2 border-l-2 border-[#dafa9c]/60 pl-2.5 text-xs leading-relaxed text-neutral-200";
-          bq.textContent = `“${q.quote}”`;
-
-          card.appendChild(topRow);
-          card.appendChild(bq);
-          dQuotes.appendChild(card);
-        }
-      }
-
-      if (dChecks) {
-        dChecks.textContent = "";
-        for (const chk of rec.adversarial_checks) {
-          const li = document.createElement("li");
-          li.className =
-            "flex items-start gap-2 rounded border border-white/10 bg-[#161616] px-3 py-2 text-xs leading-relaxed text-neutral-300";
-
-          const pill = document.createElement("span");
-          pill.className =
-            "mt-0.5 shrink-0 rounded border border-emerald-700/60 bg-[#0d261a] px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300";
-          pill.textContent = "✓ PASS";
-
-          const txt = document.createElement("span");
-          txt.className = "min-w-0 break-words";
-          txt.textContent = chk;
-
-          li.appendChild(pill);
-          li.appendChild(txt);
-          dChecks.appendChild(li);
-        }
-      }
-
-      if (dContradictions) {
-        if (rec.contradictions.length === 0) {
-          dContradictions.className =
-            "rounded border border-emerald-800/50 bg-[#0d261a] px-3 py-2 font-mono text-[11px] text-emerald-200";
-          dContradictions.textContent =
-            ui.zeroContradictions || "0 unresolved contradictions (all invariants passed)";
-        } else {
-          dContradictions.className =
-            "rounded border border-rose-800/50 bg-[#2c1014] px-3 py-2 font-mono text-[11px] text-rose-200";
-          dContradictions.textContent = rec.contradictions.join(" | ");
-        }
-      }
-
-      if (fromUser) {
-        trackEvent("audit_inspector_select", {
-          vertical: rec.vertical,
-          sku: rec.slug,
-          locale: ui.locale || "en",
-        });
-      }
-    }
-
-    function applyFilter() {
-      const q = (searchInput?.value || "").trim().toLowerCase();
-      let visibleCount = 0;
-      let firstVisibleKey = "";
-      let selectedStillVisible = false;
-
-      for (const btn of listButtons) {
-        const v = btn.getAttribute("data-vertical") || "";
-        const searchBlob = btn.getAttribute("data-search") || "";
-        const matchesV = activeVertical === "all" || v === activeVertical;
-        const matchesQ = !q || searchBlob.includes(q);
-        const show = matchesV && matchesQ;
-        btn.classList.toggle("hidden", !show);
-        if (show) {
-          visibleCount += 1;
-          const k = btn.getAttribute("data-insp-key") || "";
-          if (!firstVisibleKey) firstVisibleKey = k;
-          if (k === selectedKey) selectedStillVisible = true;
-        }
-      }
-
-      if (emptyEl) emptyEl.classList.toggle("hidden", visibleCount > 0);
-      if (countEl) {
-        countEl.textContent = `${ui.showingPrefix || "Showing"} ${visibleCount} ${ui.ofText || "of"} ${records.length} ${ui.verifiedSuffix || "verified SKUs"}`;
-      }
-      if (!selectedStillVisible && firstVisibleKey) {
-        selectSku(firstVisibleKey, false);
-      }
-    }
-
-    for (const fb of filterButtons) {
-      fb.addEventListener("click", () => {
-        activeVertical = fb.getAttribute("data-insp-filter") || "all";
-        for (const other of filterButtons) {
-          const isAct = other === fb;
-          other.setAttribute("aria-pressed", isAct ? "true" : "false");
-          if (isAct) {
-            other.classList.remove("border-white/15", "bg-[#111111]", "text-neutral-300", "font-medium", "hover:border-white/30", "hover:text-white");
-            other.classList.add("border-[#dafa9c]", "bg-[#dafa9c]", "text-[#0f0f0f]", "font-semibold");
-          } else {
-            other.classList.remove("border-[#dafa9c]", "bg-[#dafa9c]", "text-[#0f0f0f]", "font-semibold");
-            other.classList.add("border-white/15", "bg-[#111111]", "text-neutral-300", "font-medium", "hover:border-white/30", "hover:text-white");
-          }
-        }
-        applyFilter();
-      });
-    }
-
-    if (searchInput) {
-      searchInput.addEventListener("input", applyFilter);
-    }
-
-    for (const btn of listButtons) {
-      btn.addEventListener("click", () => {
-        const key = btn.getAttribute("data-insp-key") || "";
-        if (key) selectSku(key, true);
-      });
-    }
-
-    if (listWrap) {
-      listWrap.addEventListener("keydown", (ev) => {
-        if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
-        const visibleBtns = listButtons.filter((b) => !b.classList.contains("hidden"));
-        if (visibleBtns.length === 0) return;
-        ev.preventDefault();
-        const curIdx = visibleBtns.findIndex((b) => b.getAttribute("data-insp-key") === selectedKey);
-        const nextIdx =
-          ev.key === "ArrowDown"
-            ? (curIdx + 1 + visibleBtns.length) % visibleBtns.length
-            : (curIdx - 1 + visibleBtns.length) % visibleBtns.length;
-        const nextBtn = visibleBtns[nextIdx];
-        const nextKey = nextBtn?.getAttribute("data-insp-key") || "";
-        if (nextKey) {
-          selectSku(nextKey, true);
-          nextBtn.focus();
-        }
-      });
-    }
-
-    // Optional ?sku= deep-link pre-selection
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const qSku = (params.get("sku") || "").trim().toLowerCase();
-      if (qSku) {
-        const matched = records.find((r) => r.slug.toLowerCase() === qSku);
-        if (matched) selectSku(matched.key, false);
-      }
-    } catch {
-      // ignore URLSearchParams errors
-    }
-  })();
-
-  // 2. Contact Page Interactive Spec Discrepancy Reporter
   (() => {
     const box = document.getElementById("spec-discrepancy-form");
     if (!box) return;

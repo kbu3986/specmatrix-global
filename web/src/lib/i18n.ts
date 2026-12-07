@@ -1,4 +1,4 @@
-import type { ActiveLocale, PilotVertical, LegalSlug } from "./types";
+import type { ActiveLocale, PilotVertical, LegalSlug, LegalDocSlug } from "./types";
 
 const RAW_BASE = (
   (typeof process !== "undefined" && process.env?.PUBLIC_BASE_PATH) ||
@@ -60,6 +60,12 @@ export const PILOT_VERTICALS: PilotVertical[] = [
 export const LEGAL_SLUGS: LegalSlug[] = [
   "about",
   "methodology",
+  "disclaimer",
+  "privacy",
+  "contact",
+];
+export const LEGAL_DOC_SLUGS: LegalDocSlug[] = [
+  "about",
   "disclaimer",
   "privacy",
   "contact",

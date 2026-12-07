@@ -28,6 +28,7 @@ export interface VsInsight extends BaseVsInsight {
 
 export type PilotVertical = "wattcheck" | "puregram" | "cyclegear" | "hometech";
 export type LegalSlug = "about" | "methodology" | "disclaimer" | "privacy" | "contact";
+export type LegalDocSlug = Exclude<LegalSlug, "methodology">;
 
 export interface MonetizationConfig {
   schemaVersion: string;

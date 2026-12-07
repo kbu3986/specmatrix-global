@@ -1,0 +1,269 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import AuditTelemetryHub from "../../components/AuditTelemetryHub.astro";
+import type { ActiveLocale, PublicAuditTelemetry } from "../../lib/types";
+import { getMonetizationConfig, getPublicAuditTelemetry } from "../../lib/data";
+import {
+  ACTIVE_LOCALES,
+  LEGAL_LABELS,
+  LEGAL_SLUGS,
+  SITE_URL,
+  withBase,
+} from "../../lib/i18n";
+
+export function getStaticPaths() {
+  return ACTIVE_LOCALES.map((locale) => ({ params: { locale } }));
+}
+
+const locale = Astro.params.locale as ActiveLocale;
+const isKo = locale === "ko";
+const cfg = getMonetizationConfig();
+const currentPath = `/${locale}/methodology/`;
+
+interface MethodologySection {
+  heading: string;
+  body: string[];
+}
+
+interface MethodologyContent {
+  title: string;
+  subtitle: string;
+  sections: MethodologySection[];
+}
+
+const CONTENT: Record<ActiveLocale, MethodologyContent> = {
+  en: {
+    title: "Verification Methodology & Live Audit Telemetry",
+    subtitle:
+      "Live pipeline verification metrics, 4-vertical quality distribution, interactive 72-SKU adversarial audit log inspector, and the 6-stage deterministic data pipeline preventing specification hallucinations.",
+    sections: [
+      {
+        heading: "1. Four-Tier Source Hierarchy",
+        body: [
+          "Tier 1 (Authoritative SSOT): Manufacturer PDF manuals, official product datasheets, official airline dangerous-goods policies, and official Nutrition Facts labels.",
+          "Tier 2 (Regulatory & Official Registries): UL/ETL, CE, KC, PSE, and CCC compliance records and official brand-store documentation.",
+          "Tier 3 & Tier 4 (Scoped Context Only): Publicly available technical summaries are cited strictly by reference without bulk-copying paywalled datasets; community reports are used solely to identify real-world edge cases ('Local Gotchas') that are then cross-checked against official specs.",
+        ],
+      },
+      {
+        heading: "2. Deterministic Physics, Electrical & Math Invariants",
+        body: [
+          "Arithmetic is never left to guesswork. Every SKU must pass automated code checks before publication: battery energy cross-check (Wh vs mAh × cell nominal voltage within 5%), port allocation sum <= rated max wattage, IATA 100 Wh and 160 Wh rule invariants, nutrition serving-weight and calorie-macro consistency, and hookless tire pressure ceilings (<= 72.5 psi / 5.0 bar).",
+          "For HomeTech TCO hardware, automated validators enforce power-tier ordering (0 < idle_power_w <= typical_load_w <= peak_power_w), UPS power factor bounds (ups_watt_rating <= ups_va_rating), weighted average power and annual kWh (weighted_avg_w × 8.76), and 3-year TCO baselines anchored to US $0.17/kWh, KEPCO Tier 2 ₩214/kWh, and Germany €0.38/kWh.",
+        ],
+      },
+      {
+        heading: "3. Adversarial Audit & Release Gates",
+        body: [
+          "Each SKU undergoes adversarial cross-verification against primary source citations. Records require at least 2 verified HTTPS citations, an audit Trust Score of 95/100 or higher, zero unresolved contradictions, and an Information Gain score >= 75/100 before entering the static build.",
+        ],
+      },
+      {
+        heading: "4. MSRP Reference Benchmark Pricing Mode",
+        body: [
+          "To comply with global retailer operating agreements and prevent misleading static prices, SpecMatrix operates in explicit MSRP Reference Benchmark Mode. Reference prices show official manufacturer MSRPs with check dates, while interactive calculators let readers type live checkout prices directly.",
+        ],
+      },
+    ],
+  },
+  ko: {
+    title: "데이터 검증 방법론 및 실시간 감사 텔레메트리",
+    subtitle:
+      "72종 검증 SKU의 실시간 파이프라인 텔레메트리, 4대 버티컬 품질 분포, 인터랙티브 감사 로그 인스펙터와 할루시네이션을 원천 차단하는 6단계 결정론적 검증 체계를 공개합니다.",
+    sections: [
+      {
+        heading: "1. 4단계 원천 출처 신뢰 등급 (Source Tiering)",
+        body: [
+          "Tier 1 (최우선 단일 진실 원천): 제조사 공식 PDF 매뉴얼, 공식 제품 스펙시트, 항공사 공식 수하물 규정, 공식 영양성분표(Nutrition Facts).",
+          "Tier 2 (공인 규제 DB): UL/ETL, CE, KC, PSE, CCC 인증 내역 및 공식 브랜드 스토어 제원.",
+          "Tier 3–4 (보조 제한 활용): 유료 계측 매체의 수치 대량 복제를 금지하며, 사용자 커뮤니티 제보는 실사용 함정(Local Gotchas) 후보 발굴 후 공식 근거로 교차 검증하는 용도로만 활용합니다.",
+        ],
+      },
+      {
+        heading: "2. 결정론적 물리·전력·수학 불변 조건 검산",
+        body: [
+          "모든 파생 수치는 코드가 직접 계산합니다. 배터리 에너지 역산(Wh 대 mAh × 공칭전압 오차 5% 이내), 멀티포트 합산 출력 상한, 100Wh/160Wh 기내 반입 불변식, 영양성분표 총중량·매크로 칼로리 합산 검산, 후크리스 타이어 최대 공기압(5.0 bar / 72.5 psi) 상한 검사를 통과하지 못한 레코드는 빌드가 자동 차단됩니다.",
+          "HomeTech TCO 버티컬의 경우 전력 계층 불변식(0 < 대기전력 <= 일반부하 <= 피크전력), UPS 역률 상한(유효출력 W <= 피상전력 VA), 가중 평균 소비전력·연간 전력량(W × 8.76 kWh/yr), 한전 누진 2구간(214원/kWh)·미국($0.17/kWh)·독일(€0.38/kWh) 기준 3년 TCO 산식을 자동 검증합니다.",
+        ],
+      },
+      {
+        heading: "3. 적대적 교차 감사 및 발행 게이트",
+        body: [
+          "모든 모델은 원천 출처 최소 2건 이상, 적대적 팩트체크 신뢰도(Trust Score) 95점 이상, 치명적 모순 0건, 경쟁 SERP 대비 정보이득(Information Gain) 75점 이상을 동시에 충족해야만 정적 HTML로 발행됩니다.",
+        ],
+      },
+      {
+        heading: "4. MSRP 참고가 기준(msrp_benchmark_mode) 원칙",
+        body: [
+          "아마존·쿠팡 등 글로벌 제휴사 약관을 준수하고 가격 괴리를 방지하기 위해, 본 사이트는 정적 페이지에 임의의 스토어 실시간 판매가를 표기하지 않습니다. 제조사 공식 출고가(MSRP)와 확인 기준일을 명확히 구분 표기하며, 사용자가 현재 장바구니 가격을 직접 입력해 재계산할 수 있는 도구를 제공합니다.",
+        ],
+      },
+    ],
+  },
+};
+
+const pageData = CONTENT[locale];
+const telemetry: PublicAuditTelemetry | null = getPublicAuditTelemetry();
+
+const jsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    name: pageData.title,
+    description: pageData.subtitle,
+    url: `${SITE_URL}${currentPath}`,
+    inLanguage: locale,
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: isKo ? "홈" : "Home",
+        item: `${SITE_URL}/${locale}/`,
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: LEGAL_LABELS.methodology[locale],
+        item: `${SITE_URL}${currentPath}`,
+      },
+    ],
+  },
+];
+---
+
+<BaseLayout
+  title={`${pageData.title} | SpecMatrix Global`}
+  description={pageData.subtitle}
+  locale={locale}
+  currentPath={currentPath}
+  jsonLd={jsonLd}
+>
+  <nav aria-label="Breadcrumb" class="mb-5 flex items-center gap-1.5 text-xs text-neutral-400">
+    <a href={withBase(`/${locale}/`)} class="hover:text-[#dafa9c] hover:underline">
+      {isKo ? "홈" : "Home"}
+    </a>
+    <span>/</span>
+    <span class="font-medium text-white">{LEGAL_LABELS.methodology[locale]}</span>
+  </nav>
+
+  {telemetry ? (
+    <AuditTelemetryHub
+      locale={locale}
+      title={pageData.title}
+      subtitle={pageData.subtitle}
+      telemetry={telemetry}
+    >
+      <!-- Existing 4 Methodology Prose Sections + Trust Docs Sidebar -->
+      <div class="grid gap-8 lg:grid-cols-12">
+        <article class="lab-card space-y-6 p-6 sm:p-8 lg:col-span-9">
+          <div class="border-b border-white/10 pb-4">
+            <div class="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
+              {isKo ? "6단계 파이프라인 표준 명세" : "6-STAGE VERIFICATION SPECIFICATION"}
+            </div>
+            <h2 class="mt-1 text-xl font-bold text-white">
+              {isKo ? "데이터 검증 원칙 및 발행 게이트 기준" : "Pipeline Standards & Publication Gates"}
+            </h2>
+          </div>
+
+          <div class="space-y-6">
+            {pageData.sections.map((sec) => (
+              <section class="space-y-2.5">
+                <h3 class="text-base font-bold text-white sm:text-lg">{sec.heading}</h3>
+                {sec.body.map((para) => (
+                  <p class="text-sm leading-relaxed text-neutral-300">{para}</p>
+                ))}
+              </section>
+            ))}
+          </div>
+
+          <footer class="border-t border-white/10 pt-4 font-mono text-xs text-neutral-400">
+            {isKo ? "최종 갱신일:" : "Last updated:"} {cfg.updatedAt} · SpecMatrix Global
+          </footer>
+        </article>
+
+        <aside class="lg:col-span-3">
+          <div class="lab-card p-4">
+            <h2 class="font-mono text-xs font-bold uppercase tracking-wider text-neutral-400">
+              {isKo ? "신뢰·정책 문서" : "Trust & Legal Docs"}
+            </h2>
+            <ul class="mt-3 space-y-1.5 text-sm">
+              {LEGAL_SLUGS.map((s) => (
+                <li>
+                  <a
+                    href={withBase(`/${locale}/${s}/`)}
+                    aria-current={s === "methodology" ? "page" : undefined}
+                    class:list={[
+                      "block rounded-md px-3 py-2 font-medium transition-colors",
+                      s === "methodology"
+                        ? "bg-[#dafa9c] font-semibold text-[#0f0f0f]"
+                        : "text-neutral-300 hover:bg-white/5 hover:text-white",
+                    ]}
+                  >
+                    {LEGAL_LABELS[s][locale]}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </AuditTelemetryHub>
+  ) : (
+    <div class="grid gap-8 lg:grid-cols-12">
+      <article class="lab-card space-y-6 p-6 sm:p-8 lg:col-span-9">
+        <header class="border-b border-white/10 pb-5">
+          <span class="badge-info font-mono uppercase">methodology</span>
+          <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+            {pageData.title}
+          </h1>
+          <p class="mt-2 text-sm leading-relaxed text-neutral-300">{pageData.subtitle}</p>
+        </header>
+
+        <div class="space-y-6">
+          {pageData.sections.map((sec) => (
+            <section class="space-y-2.5">
+              <h2 class="text-lg font-bold text-white">{sec.heading}</h2>
+              {sec.body.map((para) => (
+                <p class="text-sm leading-relaxed text-neutral-300">{para}</p>
+              ))}
+            </section>
+          ))}
+        </div>
+
+        <footer class="border-t border-white/10 pt-4 font-mono text-xs text-neutral-400">
+          {isKo ? "최종 갱신일:" : "Last updated:"} {cfg.updatedAt} · SpecMatrix Global
+        </footer>
+      </article>
+
+      <aside class="lg:col-span-3">
+        <div class="lab-card p-4">
+          <h2 class="font-mono text-xs font-bold uppercase tracking-wider text-neutral-400">
+            {isKo ? "신뢰·정책 문서" : "Trust & Legal Docs"}
+          </h2>
+          <ul class="mt-3 space-y-1.5 text-sm">
+            {LEGAL_SLUGS.map((s) => (
+              <li>
+                <a
+                  href={withBase(`/${locale}/${s}/`)}
+                  aria-current={s === "methodology" ? "page" : undefined}
+                  class:list={[
+                    "block rounded-md px-3 py-2 font-medium transition-colors",
+                    s === "methodology"
+                      ? "bg-[#dafa9c] font-semibold text-[#0f0f0f]"
+                      : "text-neutral-300 hover:bg-white/5 hover:text-white",
+                  ]}
+                >
+                  {LEGAL_LABELS[s][locale]}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </aside>
+    </div>
+  )}
+</BaseLayout>
