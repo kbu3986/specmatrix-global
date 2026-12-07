@@ -14,7 +14,13 @@ import {
   computePureGramDerived as pipeComputePureGram,
   computeCycleGearDerived as pipeComputeCycleGear,
   computeHomeTechDerived as pipeComputeHomeTech,
+  isSamePureGramBenchmarkUnit,
 } from "../derived-metrics.mjs";
+import {
+  CSRF_TOKEN as LAUNCHPAD_CSRF_TOKEN,
+  SAVE_AND_DEPLOY_SCRIPT as LAUNCHPAD_SAVE_AND_DEPLOY_SCRIPT,
+  validateRequestSecurity as validateLaunchpadRequestSecurity,
+} from "../../ops/launchpad/server.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -66,14 +72,15 @@ function walkFiles(dirPath) {
 }
 
 /**
- * Transpiles web/src/lib/i18n.ts and web/src/lib/derived.ts into an isolated
- * temp ESM directory so tests execute the real frontend TypeScript implementation
- * identically across Node 22 (GitHub Actions CI) and Node 24+.
+ * Transpiles real production frontend TypeScript modules into an isolated
+ * temp ESM directory so tests execute actual production implementations
+ * (derived.ts, monetization.ts, calculators/tco-ups.ts, tire-pressure.ts,
+ * puregram-import.ts) with zero mirror copies across Node 22 and Node 24+.
  */
-async function loadFrontendDerivedModule() {
+async function loadFrontendModules() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "specmatrix-web-derived-"));
-  const i18nSrc = fs.readFileSync(path.join(REPO_ROOT, "web", "src", "lib", "i18n.ts"), "utf8");
-  const derivedSrc = fs.readFileSync(path.join(REPO_ROOT, "web", "src", "lib", "derived.ts"), "utf8");
+  const readWeb = (...segs) =>
+    fs.readFileSync(path.join(REPO_ROOT, "web", "src", "lib", ...segs), "utf8");
 
   let transpile;
   const webTsPath = path.join(REPO_ROOT, "web", "node_modules", "typescript", "lib", "typescript.js");
@@ -95,76 +102,77 @@ async function loadFrontendDerivedModule() {
       transpile = (source) => mod.stripTypeScriptTypes(source);
     } else {
       throw new Error(
-        "Unable to transpile web/src/lib/derived.ts: install web dependencies (npm --prefix web ci) or use Node 22.6+."
+        "Unable to transpile web/src/lib/*.ts: install web dependencies (npm --prefix web ci) or use Node 22.6+."
       );
     }
   }
 
-  const i18nJs = transpile(i18nSrc, "i18n.ts");
-  const derivedJs = transpile(derivedSrc, "derived.ts").replace(
+  const sharedCoreHref = pathToFileURL(path.join(REPO_ROOT, "shared", "derived-core.mjs")).href;
+
+  const i18nJs = transpile(readWeb("i18n.ts"), "i18n.ts");
+  const dataJs = transpile(readWeb("data.ts"), "data.ts").replace(
     /from\s+["']\.\/i18n["']/g,
     'from "./i18n.mjs"'
   );
+  const monetizationJs = transpile(readWeb("monetization.ts"), "monetization.ts")
+    .replace(/from\s+["']\.\/data["']/g, 'from "./data.mjs"')
+    .replace(/from\s+["']\.\/i18n["']/g, 'from "./i18n.mjs"');
+  const derivedJs = transpile(readWeb("derived.ts"), "derived.ts")
+    .replace(/from\s+["']\.\/i18n["']/g, 'from "./i18n.mjs"')
+    .replace(/from\s+["']\.\.\/\.\.\/\.\.\/shared\/derived-core\.mjs["']/g, `from "${sharedCoreHref}"`);
+  const tirePressureJs = transpile(readWeb("calculators", "tire-pressure.ts"), "tire-pressure.ts");
+  const puregramImportJs = transpile(
+    readWeb("calculators", "puregram-import.ts"),
+    "puregram-import.ts"
+  );
+  const tcoUpsJs = transpile(readWeb("calculators", "tco-ups.ts"), "tco-ups.ts");
 
   fs.writeFileSync(path.join(tmpDir, "i18n.mjs"), i18nJs, "utf8");
+  fs.writeFileSync(path.join(tmpDir, "data.mjs"), dataJs, "utf8");
+  fs.writeFileSync(path.join(tmpDir, "monetization.mjs"), monetizationJs, "utf8");
   fs.writeFileSync(path.join(tmpDir, "derived.mjs"), derivedJs, "utf8");
+  fs.writeFileSync(path.join(tmpDir, "tire-pressure.mjs"), tirePressureJs, "utf8");
+  fs.writeFileSync(path.join(tmpDir, "puregram-import.mjs"), puregramImportJs, "utf8");
+  fs.writeFileSync(path.join(tmpDir, "tco-ups.mjs"), tcoUpsJs, "utf8");
 
   const webDerived = await import(pathToFileURL(path.join(tmpDir, "derived.mjs")).href);
-  return { webDerived, tmpDir };
-}
+  const webData = await import(pathToFileURL(path.join(tmpDir, "data.mjs")).href);
+  const webMonetization = await import(pathToFileURL(path.join(tmpDir, "monetization.mjs")).href);
+  const tirePressureCalc = await import(pathToFileURL(path.join(tmpDir, "tire-pressure.mjs")).href);
+  const puregramImportCalc = await import(
+    pathToFileURL(path.join(tmpDir, "puregram-import.mjs")).href
+  );
+  const tcoUpsCalc = await import(pathToFileURL(path.join(tmpDir, "tco-ups.mjs")).href);
 
-/**
- * Deterministic HomeTech break-even payback evaluator mirroring
- * web/src/pages/[locale]/tools/hometech-tco-studio.astro.
- */
-function evaluateBreakEvenPayback({
-  hwA,
-  annualOpA,
-  hwB,
-  annualOpB,
-  horizonYears = 3,
-  tieTolerance = 0.5,
-}) {
-  const hwDiff = hwA - hwB;
-  const opSavingsForMoreExpensive = hwDiff > 0 ? annualOpB - annualOpA : annualOpA - annualOpB;
-
-  if (Math.abs(hwDiff) < tieTolerance) {
-    return {
-      status: "immediate",
-      months: 0,
-      withinHorizon: true,
-      cheaperUpfrontSide: "tie",
-    };
-  }
-
-  const cheaperUpfrontSide = hwDiff > 0 ? "B" : "A";
-  if (opSavingsForMoreExpensive <= 0) {
-    return {
-      status: "never",
-      months: null,
-      withinHorizon: false,
-      cheaperUpfrontSide,
-    };
-  }
-
-  const months = (Math.abs(hwDiff) / opSavingsForMoreExpensive) * 12;
-  const roundedMonths = Math.round((months + Number.EPSILON) * 10) / 10;
   return {
-    status: "crossover",
-    months: roundedMonths,
-    withinHorizon: months <= horizonYears * 12,
-    cheaperUpfrontSide,
+    webDerived,
+    webData,
+    webMonetization,
+    tirePressureCalc,
+    puregramImportCalc,
+    tcoUpsCalc,
+    tmpDir,
   };
 }
 
 let webDerived;
+let webData;
+let webMonetization;
+let tirePressureCalc;
+let puregramImportCalc;
+let tcoUpsCalc;
 let tempTranspileDir;
 let fxSnapshot;
 let itemsByVertical;
 
 before(async () => {
-  const loaded = await loadFrontendDerivedModule();
+  const loaded = await loadFrontendModules();
   webDerived = loaded.webDerived;
+  webData = loaded.webData;
+  webMonetization = loaded.webMonetization;
+  tirePressureCalc = loaded.tirePressureCalc;
+  puregramImportCalc = loaded.puregramImportCalc;
+  tcoUpsCalc = loaded.tcoUpsCalc;
   tempTranspileDir = loaded.tmpDir;
   fxSnapshot = loadJson("data/snapshots/fx-rates.json");
   itemsByVertical = Object.fromEntries(VERTICALS.map((v) => [v, loadVerticalItems(v)]));
@@ -190,11 +198,15 @@ describe("Cross-layer parity: pipeline/derived-metrics.mjs vs web/src/lib/derive
   });
 
   it("WattCheck: matches usableWh, W/100g, Wh/100g, costs, certs & reference charges on all 25 SKUs", () => {
-    // Verify shared reference device Wh constants match between pipeline and web
+    // Verify all 5 shared reference device Wh constants match between pipeline and web
     const byId = Object.fromEntries(webDerived.REFERENCE_DEVICES.map((d) => [d.id, d.wh]));
+    assert.equal(webDerived.REFERENCE_DEVICES.length, 5);
+    assert.equal(Object.keys(WATTCHECK_REFERENCE_DEVICES).length, 5);
     assert.equal(byId.iphone16pro, WATTCHECK_REFERENCE_DEVICES.iphone_16_pro.wh);
     assert.equal(byId.mbp16, WATTCHECK_REFERENCE_DEVICES.macbook_pro_16.wh);
+    assert.equal(byId.s25ultra, WATTCHECK_REFERENCE_DEVICES.galaxy_s25_ultra.wh);
     assert.equal(byId.steamdeck, WATTCHECK_REFERENCE_DEVICES.steam_deck_oled.wh);
+    assert.equal(byId.ipadpro13, WATTCHECK_REFERENCE_DEVICES.ipad_pro_13_m4.wh);
 
     for (const item of itemsByVertical.wattcheck) {
       const pipe = pipeComputeWattCheck(item, fxSnapshot);
@@ -477,51 +489,273 @@ describe("Deterministic math & boundary edge cases", () => {
     assert.equal(loadWeb.annualKwh, 219);
     assert.equal(loadWeb.tco3yrUsd, loadPipe.tco_3yr_usd);
 
-    // Out-of-bounds daily hours clamped to [0, 24] in web derived math
+    // Out-of-bounds daily hours clamped identically to [0, 24] in BOTH web and pipeline derived math
     mini.specs.default_daily_hours_active = 30;
     assert.equal(webDerived.computeHomeTechDerived(mini, DEFAULT_FX_RATES).weightedAvgW, 25);
+    assert.equal(pipeComputeHomeTech(mini, DEFAULT_FX_RATES).weighted_avg_w, 25);
     mini.specs.default_daily_hours_active = -5;
     assert.equal(webDerived.computeHomeTechDerived(mini, DEFAULT_FX_RATES).weightedAvgW, 5);
+    assert.equal(pipeComputeHomeTech(mini, DEFAULT_FX_RATES).weighted_avg_w, 5);
 
-    // Break-even payback edge case 1: identical upfront MSRP -> Month 0
-    const sameHw = evaluateBreakEvenPayback({ hwA: 599, annualOpA: 12, hwB: 599, annualOpB: 30 });
-    assert.equal(sameHw.status, "immediate");
+    // Cross-vertical VS diff guard throws instead of silently force-casting to CycleGear
+    assert.throws(
+      () =>
+        webDerived.computeVsDiff(
+          itemsByVertical.wattcheck[0],
+          itemsByVertical.hometech[0],
+          fxSnapshot,
+          "en"
+        ),
+      /different verticals/i
+    );
+
+    // Shared PureGram sameBenchmarkUnit checks benchmark_label_en consistently across pipeline & web
+    const pgA = structuredClone(itemsByVertical.puregram[0]);
+    const pgB = structuredClone(itemsByVertical.puregram[0]);
+    pgB.derived_math.benchmark_label_en = "per 30 g custom unit";
+    assert.equal(isSamePureGramBenchmarkUnit(pgA, pgB), false);
+
+    // Real production tco-ups.ts break-even payback, TCO & UPS runtime/sizing tests (no mirror copy!)
+    const sameHw = tcoUpsCalc.evaluateBreakEvenPayback({
+      hwA: 599,
+      annualOpA: 12,
+      hwB: 599,
+      annualOpB: 30,
+      years: 3,
+      currency: "USD",
+    });
+    assert.equal(sameHw.kind, "month_0");
     assert.equal(sameHw.months, 0);
 
-    // Break-even payback edge case 2: cheaper upfront is also cheaper to run -> Never
-    const day1Win = evaluateBreakEvenPayback({ hwA: 699, annualOpA: 45, hwB: 499, annualOpB: 20 });
-    assert.equal(day1Win.status, "never");
+    const identicalCurve = tcoUpsCalc.evaluateBreakEvenPayback({
+      hwA: 599,
+      annualOpA: 20,
+      hwB: 599,
+      annualOpB: 20,
+      years: 3,
+      currency: "USD",
+    });
+    assert.equal(identicalCurve.kind, "identical");
+    assert.equal(identicalCurve.linesIdentical, true);
+
+    const day1Win = tcoUpsCalc.evaluateBreakEvenPayback({
+      hwA: 699,
+      annualOpA: 45,
+      hwB: 499,
+      annualOpB: 20,
+      years: 3,
+      currency: "USD",
+    });
+    assert.equal(day1Win.kind, "never");
     assert.equal(day1Win.months, null);
     assert.equal(day1Win.cheaperUpfrontSide, "B");
 
-    // Break-even payback edge case 3: identical annual operating cost (zero-division guard) -> Never
-    const zeroSavings = evaluateBreakEvenPayback({ hwA: 699, annualOpA: 25, hwB: 499, annualOpB: 25 });
-    assert.equal(zeroSavings.status, "never");
+    const zeroSavings = tcoUpsCalc.evaluateBreakEvenPayback({
+      hwA: 699,
+      annualOpA: 25,
+      hwB: 499,
+      annualOpB: 25,
+      years: 3,
+      currency: "USD",
+    });
+    assert.equal(zeroSavings.kind, "never");
     assert.equal(zeroSavings.months, null);
 
-    // Break-even payback edge case 4a: crossover inside 3-yr horizon ($150 / $60/yr = 30.0 mo)
-    const fastPayback = evaluateBreakEvenPayback({
+    const fastPayback = tcoUpsCalc.evaluateBreakEvenPayback({
       hwA: 650,
       annualOpA: 20,
       hwB: 500,
       annualOpB: 80,
-      horizonYears: 3,
+      years: 3,
+      currency: "USD",
     });
-    assert.equal(fastPayback.status, "crossover");
-    assert.equal(fastPayback.months, 30);
+    assert.equal(fastPayback.kind, "finite");
+    assert.equal(Math.round(fastPayback.months * 10) / 10, 30);
     assert.equal(fastPayback.withinHorizon, true);
 
-    // Break-even payback edge case 4b: crossover beyond 3-yr horizon ($300 / $40/yr = 90.0 mo)
-    const slowPayback = evaluateBreakEvenPayback({
+    const slowPayback = tcoUpsCalc.evaluateBreakEvenPayback({
       hwA: 800,
       annualOpA: 15,
       hwB: 500,
       annualOpB: 55,
-      horizonYears: 3,
+      years: 3,
+      currency: "USD",
     });
-    assert.equal(slowPayback.status, "crossover");
-    assert.equal(slowPayback.months, 90);
+    assert.equal(slowPayback.kind, "finite");
+    assert.equal(Math.round(slowPayback.months * 10) / 10, 90);
     assert.equal(slowPayback.withinHorizon, false);
+
+    // Real production computeDeviceTco, estimateUpsRuntimeMinutes & recommendUpsSizing
+    const tcoRes = tcoUpsCalc.computeDeviceTco({
+      idleW: 5,
+      typicalW: 25,
+      dailyHoursActive: 6,
+      years: 3,
+      ratePerKwh: 0.17,
+      hardwarePrice: 599,
+      annualConsumables: 10,
+      currency: "USD",
+    });
+    assert.equal(tcoRes.avgW, 10);
+    assert.equal(tcoRes.annualKwh, 87.6);
+    assert.equal(tcoRes.annualElec, 14.89);
+    assert.equal(tcoRes.totalTco, 673.67);
+
+    const halfLoadRt = tcoUpsCalc.estimateUpsRuntimeMinutes({
+      upsWattRating: 600,
+      halfLoadRuntimeMin: 10,
+      loadW: 300,
+    });
+    assert.equal(Math.round(halfLoadRt * 100) / 100, 10);
+
+    const sizing = tcoUpsCalc.recommendUpsSizing({ peakLoadW: 200, typicalLoadW: 80 });
+    assert.equal(sizing.minUpsWatt, 280);
+    assert.equal(sizing.recommendedVaClass, 600);
+  });
+
+  it("validates real production tire-pressure.ts physics & exact 5.0 bar hookless boundary", () => {
+    // Exact 5.0 bar passes hookless check; strictly >5.0 bar fails (fixes 5.0 * 14.5038 = 72.519 > 72.5 bug)
+    assert.equal(tirePressureCalc.isOverHooklessLimit(5.0), false);
+    assert.equal(tirePressureCalc.isOverHooklessLimit(4.9), false);
+    assert.equal(tirePressureCalc.isOverHooklessLimit(5.01), true);
+    assert.equal(tirePressureCalc.isOverHooklessLimit(5.1), true);
+
+    // Unified 42/58 model: "worn" alias equals "rough" and default rim equals 21mm
+    const fromItemCalc = tirePressureCalc.computeTirePressure({
+      systemKg: 78.5,
+      tireWidthMm: 28,
+      rimType: "hooked",
+      surface: "worn",
+    });
+    const fromStudio = tirePressureCalc.computeTirePressure({
+      systemKg: 78.5,
+      tireWidthMm: 28,
+      internalRimMm: 21,
+      rimType: "hooked",
+      surface: "rough",
+    });
+    assert.equal(fromItemCalc.safeFrontBar, fromStudio.safeFrontBar);
+    assert.equal(fromItemCalc.safeRearBar, fromStudio.safeRearBar);
+    assert.equal(fromItemCalc.measuredWidthMm, 28.8);
+
+    // Hookless heavy rider clamps strictly at 5.0 bar / 72.5 psi
+    const heavyHookless = tirePressureCalc.computeTirePressure({
+      systemKg: 110,
+      tireWidthMm: 28,
+      internalRimMm: 21,
+      rimType: "hookless",
+      surface: "smooth",
+      userTargetBar: 5.0,
+    });
+    assert.equal(heavyHookless.rearClamped, true);
+    assert.equal(heavyHookless.safeRearBar, 5.0);
+    assert.equal(heavyHookless.safeRearPsi, 72.5);
+    assert.equal(heavyHookless.userOverHookless, false);
+  });
+
+  it("validates real production puregram-import.ts denominator (krKrw) and <=0 input guard", () => {
+    // Even if KR price is 10x US landed cost, savings % is strictly bounded < 100% (90%, NOT 900%!)
+    const extremeGap = puregramImportCalc.evaluateDirectImportBreakEven({
+      usUsd: 10,
+      shipUsd: 0,
+      krKrw: 140000,
+      fxRate: 1400,
+      totalPureActiveG: 300,
+      benchmarkUnitG: 30,
+      totalServings: 10,
+    });
+    assert.equal(extremeGap.verdict, "import_cheaper");
+    assert.equal(Math.round(extremeGap.importSavingsPct * 10) / 10, 90.0);
+    assert.ok(extremeGap.importSavingsPct < 100);
+
+    // Guard usLandedKrw <= 0 or krKrw <= 0 -> invalid_input and 0% savings (never >100%)
+    const zeroUs = puregramImportCalc.evaluateDirectImportBreakEven({
+      usUsd: 0,
+      shipUsd: 0,
+      krKrw: 50000,
+      fxRate: 1400,
+      totalPureActiveG: 300,
+      benchmarkUnitG: 30,
+      totalServings: 10,
+    });
+    assert.equal(zeroUs.verdict, "invalid_input");
+    assert.equal(zeroUs.importSavingsPct, 0);
+
+    const zeroKr = puregramImportCalc.evaluateDirectImportBreakEven({
+      usUsd: 30,
+      shipUsd: 5,
+      krKrw: 0,
+      fxRate: 1400,
+      totalPureActiveG: 300,
+      benchmarkUnitG: 30,
+      totalServings: 10,
+    });
+    assert.equal(zeroKr.verdict, "invalid_input");
+    assert.equal(zeroKr.krSavingsPct, 0);
+
+    // Domestic cheaper case uses usLandedKrw denominator -> also strictly < 100%
+    const krCheaper = puregramImportCalc.evaluateDirectImportBreakEven({
+      usUsd: 50,
+      shipUsd: 0,
+      krKrw: 35000,
+      fxRate: 1400,
+      totalPureActiveG: 300,
+      benchmarkUnitG: 30,
+      totalServings: 10,
+    });
+    assert.equal(krCheaper.verdict, "domestic_cheaper");
+    assert.equal(Math.round(krCheaper.krSavingsPct * 10) / 10, 50.0);
+  });
+
+  it("validates real production monetization.ts regional discontinued split & Coupang iframe subId", () => {
+    const sample = structuredClone(itemsByVertical.wattcheck[0]);
+    sample.regional_offers.kr.status = "IN_STOCK";
+    sample.regional_offers.us.status = "DISCONTINUED_OR_404";
+    sample.regional_offers.us.asin = "B09VPHVT2Z";
+
+    // In KO locale, KR active + US discontinued must NOT emit direct US /dp/ASIN link
+    const koModel = webMonetization.buildMonetizationModel(sample, "ko");
+    const koCoupang = koModel.buttons.find((b) => b.storeName === "Coupang KR");
+    const koAmazon = koModel.buttons.find((b) => b.storeName === "Amazon US");
+    assert.ok(koCoupang, "Expected Coupang KR button");
+    assert.ok(koAmazon, "Expected Amazon US button");
+    assert.equal(koModel.isDiscontinued, false, "KR primary offer is IN_STOCK");
+    assert.equal(koAmazon.linkMode, "search_deeplink", "Discontinued US offer must fall back to search");
+    assert.ok(!koAmazon.url.includes("/dp/B09VPHVT2Z"), "Discontinued US ASIN must not be direct-linked");
+    assert.ok(koAmazon.label.includes("동급"), "Discontinued US CTA label should indicate successor search");
+
+    // Reverse: KR discontinued + US active -> Coupang forced to search, Amazon US retains direct ASIN
+    sample.regional_offers.kr.status = "DISCONTINUED_OR_404";
+    sample.regional_offers.us.status = "IN_STOCK";
+    const koModelRev = webMonetization.buildMonetizationModel(sample, "ko");
+    const koCoupangRev = koModelRev.buttons.find((b) => b.storeName === "Coupang KR");
+    const koAmazonRev = koModelRev.buttons.find((b) => b.storeName === "Amazon US");
+    assert.equal(koCoupangRev.linkMode, "search_deeplink");
+    assert.equal(koAmazonRev.linkMode, "direct_asin");
+    assert.ok(koAmazonRev.url.includes("/dp/B09VPHVT2Z"));
+
+    // Coupang iframe subId injection & sanitization
+    const subId = webMonetization.resolveCoupangBannerSubId("item-top-wattcheck", {
+      wattcheck: "sm-watt-kr",
+    });
+    assert.equal(subId, "sm-watt-kr-item-top-wattcheck");
+    const iframeUrl = webMonetization.sanitizeCoupangIframeUrl(
+      "https://ads-partners.coupang.com/widgets.html?id=990531&template=carousel&trackingCode=AF2200875&subId=&width=680&height=140",
+      subId
+    );
+    assert.ok(iframeUrl.includes("subId=sm-watt-kr-item-top-wattcheck"));
+    assert.equal(
+      webMonetization.sanitizeCoupangIframeUrl("https://evil.example.com/widgets.html?subId=x", subId),
+      ""
+    );
+  });
+
+  it("loads manifest-strict data in web/src/lib/data.ts matching pilot-manifest.json SSOT", () => {
+    const manifest = webData.getPilotManifest();
+    const allItems = webData.getAllItems();
+    const expectedCount = VERTICALS.reduce((acc, v) => acc + manifest.items[v].length, 0);
+    assert.equal(allItems.length, expectedCount);
+    assert.equal(webData.getAllAuditLogs().length, expectedCount);
   });
 });
 
@@ -640,29 +874,38 @@ describe("Public repo hygiene & monetization compliance", () => {
     }
   });
 
-  it("ships GitHub Actions CI/CD workflow definitions with quality gates and zero PII/local paths", () => {
-    const activeCi = path.join(REPO_ROOT, ".github", "workflows", "ci-quality-gate.yml");
-    const opsCi = path.join(REPO_ROOT, "ops", "github-workflows", "ci-quality-gate.yml");
-    const activeFx = path.join(REPO_ROOT, ".github", "workflows", "daily-fx-and-health.yml");
-    const opsFx = path.join(REPO_ROOT, "ops", "github-workflows", "daily-fx-and-health.yml");
-    const ciPath = fs.existsSync(activeCi) ? activeCi : opsCi;
-    const fxPath = fs.existsSync(activeFx) ? activeFx : opsFx;
-    assert.ok(fs.existsSync(ciPath), "Missing ci-quality-gate.yml in .github/workflows or ops/github-workflows");
-    assert.ok(fs.existsSync(fxPath), "Missing daily-fx-and-health.yml in .github/workflows or ops/github-workflows");
+  it("ships GitHub Actions CI/CD workflows exclusively in .github/workflows aligned 1:1 with build:all", () => {
+    const ciPath = path.join(REPO_ROOT, ".github", "workflows", "ci-quality-gate.yml");
+    const fxPath = path.join(REPO_ROOT, ".github", "workflows", "daily-fx-and-health.yml");
+    const deadOpsWorkflowsDir = path.join(REPO_ROOT, "ops", "github-workflows");
+
+    assert.ok(fs.existsSync(ciPath), "Missing .github/workflows/ci-quality-gate.yml");
+    assert.ok(fs.existsSync(fxPath), "Missing .github/workflows/daily-fx-and-health.yml");
+    assert.equal(
+      fs.existsSync(deadOpsWorkflowsDir),
+      false,
+      "Dead duplicate directory ops/github-workflows/ must remain deleted"
+    );
 
     const ciText = fs.readFileSync(ciPath, "utf8");
     const fxText = fs.readFileSync(fxPath, "utf8");
+    const rootPkg = loadJson("package.json");
+    const buildAll = String(rootPkg.scripts?.["build:all"] || "");
 
-    for (const cmd of [
+    const requiredGates = [
       "npm run validate",
       "npm run audit:ig",
       "npm run test:pipeline",
       "npm run test:web",
+      "npm run test:telemetry",
+      "npm run test:telemetry:admin",
       "npm --prefix web run check",
       "npm run web:build",
       "npm run qa:stage6",
-    ]) {
-      assert.ok(ciText.includes(cmd), `ci-quality-gate.yml missing required step: ${cmd}`);
+    ];
+    for (const cmd of requiredGates) {
+      assert.ok(ciText.includes(cmd), `ci-quality-gate.yml missing required gate: ${cmd}`);
+      assert.ok(buildAll.includes(cmd), `package.json build:all missing required gate: ${cmd}`);
     }
 
     assert.ok(fxText.includes("npm run fx:update"), "daily-fx-and-health.yml missing fx:update");
@@ -676,5 +919,72 @@ describe("Public repo hygiene & monetization compliance", () => {
         assert.ok(!rule.re.test(text), `Forbidden pattern (${rule.name}) found in ${label}`);
       }
     }
+  });
+
+  it("enforces Launchpad GET /api/* auth and strict $LASTEXITCODE checks in /api/save-and-deploy", () => {
+    const hostHdr = `127.0.0.1:${process.env.LAUNCHPAD_PORT || 3299}`;
+
+    // Unauthenticated GET /api/state must be rejected
+    const unauthGet = validateLaunchpadRequestSecurity(
+      { headers: { host: hostHdr }, url: "/api/state" },
+      false,
+      "/api/state"
+    );
+    assert.equal(unauthGet.ok, false);
+    assert.equal(unauthGet.status, 403);
+
+    // GET /api/state with valid X-Launchpad-Token passes
+    const tokenGet = validateLaunchpadRequestSecurity(
+      { headers: { host: hostHdr, "x-launchpad-token": LAUNCHPAD_CSRF_TOKEN }, url: "/api/state" },
+      false,
+      "/api/state"
+    );
+    assert.equal(tokenGet.ok, true);
+
+    // GET /api/state with Sec-Fetch-Site: same-origin passes
+    const sameOriginGet = validateLaunchpadRequestSecurity(
+      { headers: { host: hostHdr, "sec-fetch-site": "same-origin" }, url: "/api/state" },
+      false,
+      "/api/state"
+    );
+    assert.equal(sameOriginGet.ok, true);
+
+    // Cross-site GET /api/state is blocked
+    const crossSiteGet = validateLaunchpadRequestSecurity(
+      {
+        headers: {
+          host: hostHdr,
+          "sec-fetch-site": "cross-site",
+          origin: "https://evil.example.com",
+        },
+        url: "/api/state",
+      },
+      false,
+      "/api/state"
+    );
+    assert.equal(crossSiteGet.ok, false);
+    assert.equal(crossSiteGet.status, 403);
+
+    // GET / (HTML UI entry) remains accessible from allowed local host
+    const uiGet = validateLaunchpadRequestSecurity(
+      { headers: { host: hostHdr }, url: "/" },
+      false,
+      "/"
+    );
+    assert.equal(uiGet.ok, true);
+
+    // /api/save-and-deploy PowerShell script must check $LASTEXITCODE after every git/npm step
+    assert.match(
+      LAUNCHPAD_SAVE_AND_DEPLOY_SCRIPT,
+      /git add [^;]+;\s*if \(\$LASTEXITCODE -ne 0\) \{ exit \$LASTEXITCODE \}/
+    );
+    assert.match(
+      LAUNCHPAD_SAVE_AND_DEPLOY_SCRIPT,
+      /git commit [^;]+;\s*if \(\$LASTEXITCODE -ne 0\) \{ exit \$LASTEXITCODE \}/
+    );
+    assert.match(
+      LAUNCHPAD_SAVE_AND_DEPLOY_SCRIPT,
+      /npm run deploy:gh-pages;\s*if \(\$LASTEXITCODE -ne 0\) \{ exit \$LASTEXITCODE \}/
+    );
   });
 });

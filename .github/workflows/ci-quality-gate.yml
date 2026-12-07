@@ -53,6 +53,12 @@ jobs:
       - name: Web Derived Math & Audit Hygiene Tests
         run: npm run test:web
 
+      - name: Telemetry Report Unit Tests
+        run: npm run test:telemetry
+
+      - name: Telemetry Admin Sync Unit Tests
+        run: npm run test:telemetry:admin
+
       - name: Astro & TypeScript Static Check
         run: npm --prefix web run check
 

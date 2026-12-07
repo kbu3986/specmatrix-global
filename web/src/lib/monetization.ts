@@ -28,12 +28,63 @@ function isOfficialCoupangShortLink(url: string | null | undefined): url is stri
   return /^https:\/\/link\.coupang\.com\//i.test(url.trim());
 }
 
-export function sanitizeCoupangIframeUrl(url: string | null | undefined): string {
+const SAFE_SUBID_RE = /[^A-Za-z0-9_-]/g;
+
+export function resolveCoupangBannerSubId(
+  slotId: string | null | undefined,
+  verticalSubIds?: Partial<Record<PilotVertical, string>>,
+  defaultSubId = "specmatrix-kr"
+): string {
+  const rawSlot = String(slotId || "").trim().toLowerCase();
+  let vertical: PilotVertical | null = null;
+  if (rawSlot.includes("wattcheck") || rawSlot.includes("travel-kit")) {
+    vertical = "wattcheck";
+  } else if (rawSlot.includes("puregram") || rawSlot.includes("fueling")) {
+    vertical = "puregram";
+  } else if (rawSlot.includes("cyclegear") || rawSlot.includes("tire-pressure")) {
+    vertical = "cyclegear";
+  } else if (rawSlot.includes("hometech")) {
+    vertical = "hometech";
+  }
+
+  const baseSubId = (
+    (vertical ? verticalSubIds?.[vertical] || DEFAULT_VERTICAL_SUB_IDS[vertical] : "") ||
+    defaultSubId ||
+    "specmatrix-kr"
+  ).replace(SAFE_SUBID_RE, "");
+
+  const cleanSlot = rawSlot.replace(SAFE_SUBID_RE, "");
+  if (!cleanSlot) return baseSubId.slice(0, 48);
+  const combined = `${baseSubId}-${cleanSlot}`.replace(/-+/g, "-");
+  return combined.slice(0, 48);
+}
+
+export function sanitizeCoupangIframeUrl(
+  url: string | null | undefined,
+  subId?: string | null
+): string {
   if (!url) return "";
   const trimmed = url.trim();
-  return /^https:\/\/ads-partners\.coupang\.com\/widgets\.html\?/i.test(trimmed)
-    ? trimmed
-    : "";
+  if (!/^https:\/\/ads-partners\.coupang\.com\/widgets\.html\?/i.test(trimmed)) {
+    return "";
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.hostname.toLowerCase() !== "ads-partners.coupang.com" ||
+      parsed.pathname !== "/widgets.html"
+    ) {
+      return "";
+    }
+    const cleanSubId = String(subId || "").replace(SAFE_SUBID_RE, "").slice(0, 48);
+    if (cleanSubId) {
+      parsed.searchParams.set("subId", cleanSubId);
+    }
+    return parsed.toString();
+  } catch {
+    return "";
+  }
 }
 
 function buildAmazonUsUrl(
@@ -111,6 +162,8 @@ export function buildMonetizationModel(
   const krOffer = item.regional_offers.kr;
   const primaryOffer = isKo ? krOffer : usOffer;
 
+  const isKrDiscontinued = krOffer.status === "DISCONTINUED_OR_404";
+  const isUsDiscontinued = usOffer.status === "DISCONTINUED_OR_404";
   const isDiscontinued = primaryOffer.status === "DISCONTINUED_OR_404";
   const isPriceStale = primaryOffer.status === "PRICE_STALE";
   const isTempOos = primaryOffer.status === "OUT_OF_STOCK_TEMP";
@@ -131,21 +184,22 @@ export function buildMonetizationModel(
     const deeplinks = getCoupangDeeplinks();
     const coupangBuilt = buildCoupangSearchUrl(
       item.slug,
-      isDiscontinued ? fallbackQuery : krOffer.search_query,
+      isKrDiscontinued ? fallbackQuery : krOffer.search_query,
       coupangId,
       coupangSubId,
       deeplinks,
-      isDiscontinued
+      isKrDiscontinued
     );
     const amazonBuilt = buildAmazonUsUrl(
       usOffer.asin,
-      isDiscontinued ? fallbackQuery : usOffer.search_query,
+      isUsDiscontinued ? fallbackQuery : usOffer.search_query,
       usTag,
-      isDiscontinued
+      isUsDiscontinued
     );
+    const promoteAmazonInKo = isTempOos && !isUsDiscontinued;
 
     const coupangBtn: OutboundCtaButton = {
-      label: isDiscontinued
+      label: isKrDiscontinued
         ? "쿠팡에서 후속·동급 모델 검색"
         : isTempOos
           ? "쿠팡 재고·실시간 최저가 확인"
@@ -154,23 +208,23 @@ export function buildMonetizationModel(
       url: coupangBuilt.url,
       rel: "sponsored nofollow noopener",
       target: "_blank",
-      isPrimary: !isTempOos,
+      isPrimary: !promoteAmazonInKo,
       linkMode: coupangBuilt.linkMode,
     };
 
     const amazonBtn: OutboundCtaButton = {
-      label: isDiscontinued
+      label: isUsDiscontinued
         ? "아마존 미국 동급 모델 검색"
         : "아마존 미국 직구 확인 (Amazon US)",
       storeName: "Amazon US",
       url: amazonBuilt.url,
       rel: "sponsored nofollow noopener",
       target: "_blank",
-      isPrimary: isTempOos,
+      isPrimary: promoteAmazonInKo,
       linkMode: amazonBuilt.linkMode,
     };
 
-    if (isTempOos) {
+    if (promoteAmazonInKo) {
       buttons.push(amazonBtn, coupangBtn);
     } else {
       buttons.push(coupangBtn, amazonBtn);
@@ -191,13 +245,13 @@ export function buildMonetizationModel(
   } else {
     const amazonBuilt = buildAmazonUsUrl(
       usOffer.asin,
-      isDiscontinued ? fallbackQuery : usOffer.search_query,
+      isUsDiscontinued ? fallbackQuery : usOffer.search_query,
       usTag,
-      isDiscontinued
+      isUsDiscontinued
     );
 
     buttons.push({
-      label: isDiscontinued
+      label: isUsDiscontinued
         ? "Search Successors on Amazon US"
         : amazonBuilt.linkMode === "direct_asin"
           ? "Check Live Price on Amazon US"

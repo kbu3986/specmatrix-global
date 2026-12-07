@@ -12,7 +12,9 @@ const DEEPLINKS_PATH = path.join(REPO_ROOT, "config", "coupang-deeplinks.json");
 const PORT = Number(process.env.LAUNCHPAD_PORT || 3299);
 const HOST = "127.0.0.1";
 const MAX_BODY_BYTES = 512 * 1024;
-const CSRF_TOKEN = crypto.randomBytes(24).toString("hex");
+export const CSRF_TOKEN = crypto.randomBytes(24).toString("hex");
+export const SAVE_AND_DEPLOY_SCRIPT =
+  "git add config/monetization-config.v2.json config/coupang-deeplinks.json; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; git diff --cached --quiet; $diffCode = $LASTEXITCODE; if ($diffCode -gt 1) { exit $diffCode }; if ($diffCode -eq 1) { git commit -m 'chore(config): update monetization and analytics via Launchpad'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; npm run deploy:gh-pages; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm run indexnow:submit; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }";
 const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
 
@@ -203,18 +205,27 @@ function readRequestBody(req) {
   });
 }
 
-function validateRequestSecurity(req, isPost) {
+export function validateRequestSecurity(req, isPost, pathnameOverride) {
   const host = String(req.headers.host || "").toLowerCase();
   if (!ALLOWED_HOSTS.has(host)) {
     return { ok: false, status: 403, error: "Forbidden Host header." };
   }
 
-  if (isPost) {
-    const origin = req.headers.origin;
-    if (origin !== undefined && !ALLOWED_ORIGINS.has(String(origin).toLowerCase())) {
-      return { ok: false, status: 403, error: "Forbidden Origin header." };
-    }
+  const origin = req.headers.origin;
+  if (origin !== undefined && !ALLOWED_ORIGINS.has(String(origin).toLowerCase())) {
+    return { ok: false, status: 403, error: "Forbidden Origin header." };
+  }
 
+  let pathname = pathnameOverride;
+  if (typeof pathname !== "string") {
+    try {
+      pathname = new URL(req.url || "/", `http://${HOST}:${PORT}`).pathname;
+    } catch {
+      pathname = "/";
+    }
+  }
+
+  if (isPost) {
     const contentType = String(req.headers["content-type"] || "").toLowerCase();
     if (!contentType.startsWith("application/json")) {
       return { ok: false, status: 415, error: "Content-Type must be application/json." };
@@ -223,6 +234,18 @@ function validateRequestSecurity(req, isPost) {
     const token = req.headers["x-launchpad-token"];
     if (!constantTimeTokenMatch(token, CSRF_TOKEN)) {
       return { ok: false, status: 403, error: "Invalid or missing X-Launchpad-Token." };
+    }
+  } else if (pathname.startsWith("/api/")) {
+    const token = req.headers["x-launchpad-token"];
+    const hasValidToken = constantTimeTokenMatch(token, CSRF_TOKEN);
+    const fetchSite = String(req.headers["sec-fetch-site"] || "").toLowerCase();
+    const isSameOriginFetch = fetchSite === "same-origin";
+    if (!hasValidToken && !isSameOriginFetch) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Unauthorized API access: require X-Launchpad-Token or Sec-Fetch-Site: same-origin.",
+      };
     }
   }
 
@@ -460,6 +483,15 @@ function renderHtml(skuCount) {
     };
   }
 
+  function getJson(endpoint) {
+    return fetch(endpoint, {
+      method: "GET",
+      headers: {
+        "X-Launchpad-Token": LAUNCHPAD_TOKEN,
+      },
+    });
+  }
+
   function postJson(endpoint, payload) {
     return fetch(endpoint, {
       method: "POST",
@@ -509,7 +541,7 @@ function renderHtml(skuCount) {
     box.style.display = "block";
     clearInterval(pollTimer);
     const poll = async () => {
-      const r = await fetch("/api/job");
+      const r = await getJson("/api/job");
       const j = await r.json();
       if (!j.job) return;
       box.textContent = j.job.logs.join("\\n");
@@ -526,7 +558,7 @@ function renderHtml(skuCount) {
   async function checkLiveHealth() {
     const grid = document.getElementById("health-grid");
     grid.innerHTML = '<div class="health-item">실시간 점검 중...</div>';
-    const r = await fetch("/api/health-check");
+    const r = await getJson("/api/health-check");
     const d = await r.json();
     grid.innerHTML = d.results.map((item) => {
       const safeUrl = /^https:\\/\\//i.test(String(item.url || "")) ? item.url : "#";
@@ -541,7 +573,7 @@ function renderHtml(skuCount) {
   }
 
   async function loadState() {
-    const r = await fetch("/api/state");
+    const r = await getJson("/api/state");
     state = await r.json();
     const c = state.config || {};
     document.getElementById("f-coupang-iframe").value = c.coupang?.iframeUrl || "";
@@ -633,12 +665,11 @@ function applyConfigPayload(body) {
 
 const server = http.createServer(async (req, res) => {
   const isPost = req.method === "POST";
-  const sec = validateRequestSecurity(req, isPost);
+  const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+  const sec = validateRequestSecurity(req, isPost, url.pathname);
   if (!sec.ok) {
     return sendJson(res, sec.status, { ok: false, error: sec.error });
   }
-
-  const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
 
   if (req.method === "GET" && url.pathname === "/") {
     const skuCount = loadAllKoCoupangExportLines().length;
@@ -707,7 +738,7 @@ const server = http.createServer(async (req, res) => {
       applyConfigPayload(body);
       const started = runPowerShellCommand(
         "SpecMatrix 258p+ 빌드 · QA · 재배포 · IndexNow",
-        "git add config/monetization-config.v2.json config/coupang-deeplinks.json; git diff --cached --quiet; if ($LASTEXITCODE -ne 0) { git commit -m 'chore(config): update monetization and analytics via Launchpad' }; npm run deploy:gh-pages; if ($LASTEXITCODE -eq 0) { npm run indexnow:submit }"
+        SAVE_AND_DEPLOY_SCRIPT
       );
       return sendJson(res, started.ok ? 200 : 409, started);
     } catch (e) {
@@ -739,6 +770,15 @@ const server = http.createServer(async (req, res) => {
   res.end("Not Found");
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`[SpecMatrix Launchpad] Running at http://${HOST}:${PORT}`);
-});
+function isDirectRun(metaUrl) {
+  if (!process.argv[1]) return false;
+  const a = path.resolve(fileURLToPath(metaUrl));
+  const b = path.resolve(process.argv[1]);
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+if (isDirectRun(import.meta.url)) {
+  server.listen(PORT, HOST, () => {
+    console.log(`[SpecMatrix Launchpad] Running at http://${HOST}:${PORT}`);
+  });
+}

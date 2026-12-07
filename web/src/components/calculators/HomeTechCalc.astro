@@ -1,6 +1,11 @@
 ---
 import type { ActiveLocale, FxRates, HomeTechItem } from "../../lib/types";
 import { formatCurrency, formatInt, formatNum, safeJsonLd } from "../../lib/i18n";
+import {
+  computeDeviceTco,
+  estimateUpsRuntimeMinutes,
+  recommendUpsSizing,
+} from "../../lib/calculators/tco-ups";
 
 interface Props {
   item: HomeTechItem;
@@ -20,33 +25,34 @@ const jpyPerUsd = Number.isFinite(fx.rates.JPY) && fx.rates.JPY > 0 ? fx.rates.J
 const usMsrp = item.regional_offers.us.msrp;
 const krMsrp = item.regional_offers.kr.msrp;
 
-// Deterministic SSR initial calculations (matches client script 100%)
+// Deterministic SSR initial calculations (shared tco-ups module matches client script 100%)
 const defaultHours = Math.max(0, Math.min(24, Number(s.default_daily_hours_active) || 8));
 const defaultYears = 3;
-const defaultWeightedW = (s.typical_load_w * defaultHours + s.idle_power_w * (24 - defaultHours)) / 24;
-const defaultAnnualKwh = defaultWeightedW * 8.76;
-
 const initPresetId = isKo ? "kr2" : "us";
 const initCurrency: "KRW" | "USD" = isKo ? "KRW" : "USD";
 const initRate = isKo ? 214 : 0.17;
 const initHardware = isKo ? krMsrp : usMsrp;
-const initAnnualElec = isKo
-  ? Math.round(defaultAnnualKwh * 214)
-  : +(defaultAnnualKwh * 0.17).toFixed(2);
 const initAnnualCons = isKo ? s.annual_consumables_krw : s.annual_consumables_usd;
-const initTotalElec = isKo
-  ? initAnnualElec * defaultYears
-  : +(initAnnualElec * defaultYears).toFixed(2);
-const initTotalCons = isKo
-  ? Math.round(initAnnualCons * defaultYears)
-  : +(initAnnualCons * defaultYears).toFixed(2);
-const initTotalTco = isKo
-  ? Math.round(initHardware + initTotalElec + initTotalCons)
-  : +(initHardware + initTotalElec + initTotalCons).toFixed(2);
 
-const initHwPct = initTotalTco > 0 ? (initHardware / initTotalTco) * 100 : 100;
-const initElecPct = initTotalTco > 0 ? (initTotalElec / initTotalTco) * 100 : 0;
-const initConsPct = initTotalTco > 0 ? Math.max(0, 100 - initHwPct - initElecPct) : 0;
+const initTco = computeDeviceTco({
+  idleW: s.idle_power_w,
+  typicalW: s.typical_load_w,
+  dailyHoursActive: defaultHours,
+  years: defaultYears,
+  ratePerKwh: initRate,
+  hardwarePrice: initHardware,
+  annualConsumables: initAnnualCons,
+  currency: initCurrency,
+});
+const defaultWeightedW = initTco.avgW;
+const defaultAnnualKwh = initTco.annualKwh;
+const initAnnualElec = initTco.annualElec;
+const initTotalElec = initTco.totalElec;
+const initTotalCons = initTco.totalCons;
+const initTotalTco = initTco.totalTco;
+const initHwPct = initTco.hwPct;
+const initElecPct = initTco.elecPct;
+const initConsPct = initTco.consPct;
 
 // UPS / MiniPC+NAS / Robot-Vacuum SSR defaults
 const isUps = item.category === "ups";
@@ -59,15 +65,18 @@ const upsPf = upsVa > 0 ? Math.min(1, upsWatt / upsVa) : 0.6;
 const upsHalfMin = s.ups_runtime_half_load_min && s.ups_runtime_half_load_min > 0 ? s.ups_runtime_half_load_min : 8;
 const upsInitLoadW = Math.max(20, Math.min(upsWatt, Math.round((upsWatt * 0.35) / 10) * 10 || 100));
 const upsInitLoadPct = Math.min(100, (upsInitLoadW / upsWatt) * 100);
-const upsInitRuntime = Math.max(
-  1,
-  Math.min(240, upsHalfMin * Math.pow((0.5 * upsWatt) / Math.max(upsInitLoadW, 1), 1.15))
-);
+const upsInitRuntime = estimateUpsRuntimeMinutes({
+  upsWattRating: upsWatt,
+  halfLoadRuntimeMin: upsHalfMin,
+  loadW: upsInitLoadW,
+});
 
-const recMinUpsWatt = Math.ceil(s.peak_power_w * 1.4);
-const standardVaClasses = [600, 750, 900, 1000, 1200, 1500, 2000, 3000];
-const rawNeededVa = Math.max(recMinUpsWatt / 0.6, s.typical_load_w * 2.4);
-const recUpsVaClass = standardVaClasses.find((v) => v >= rawNeededVa) ?? 3000;
+const initUpsSizing = recommendUpsSizing({
+  peakLoadW: s.peak_power_w,
+  typicalLoadW: s.typical_load_w,
+});
+const recMinUpsWatt = initUpsSizing.minUpsWatt;
+const recUpsVaClass = initUpsSizing.recommendedVaClass;
 
 const tariffs = [
   {
@@ -759,6 +768,12 @@ const payload = {
 </section>
 
 <script>
+  import {
+    computeDeviceTco,
+    estimateUpsRuntimeMinutes,
+    recommendUpsSizing,
+  } from "../../lib/calculators/tco-ups";
+
   (() => {
     const dataEl = document.getElementById("ht-calc-data");
     if (!dataEl) return;
@@ -925,27 +940,28 @@ const payload = {
       if (hoursValEl) hoursValEl.textContent = `${hours.toFixed(1)} ${isKo ? "시간/일" : "hr/day"}`;
       if (yearsValEl) yearsValEl.textContent = `${years} ${isKo ? "년" : years === 1 ? "year" : "years"}`;
 
-      const weightedW = (cfg.typicalW * hours + cfg.idleW * (24 - hours)) / 24;
-      const annualKwh = weightedW * 8.76;
-      const isZeroDec = activeCurrency === "KRW" || activeCurrency === "JPY";
-      const annualElec = isZeroDec
-        ? Math.round(annualKwh * rate)
-        : +(annualKwh * rate).toFixed(2);
-      const totalElec = isZeroDec
-        ? annualElec * years
-        : +(annualElec * years).toFixed(2);
+      const annualConsInput = getAnnualConsumables(activeCurrency);
+      const tco = computeDeviceTco({
+        idleW: cfg.idleW,
+        typicalW: cfg.typicalW,
+        dailyHoursActive: hours,
+        years,
+        ratePerKwh: rate,
+        hardwarePrice: hwPrice,
+        annualConsumables: annualConsInput,
+        currency: activeCurrency,
+      });
 
-      const annualCons = getAnnualConsumables(activeCurrency);
-      const totalCons = isZeroDec
-        ? Math.round(annualCons * years)
-        : +(annualCons * years).toFixed(2);
-      const totalTco = isZeroDec
-        ? Math.round(hwPrice + totalElec + totalCons)
-        : +(hwPrice + totalElec + totalCons).toFixed(2);
-
-      const hwPct = totalTco > 0 ? (hwPrice / totalTco) * 100 : 100;
-      const elecPct = totalTco > 0 ? (totalElec / totalTco) * 100 : 0;
-      const consPct = totalTco > 0 ? Math.max(0, 100 - hwPct - elecPct) : 0;
+      const weightedW = tco.avgW;
+      const annualKwh = tco.annualKwh;
+      const annualElec = tco.annualElec;
+      const totalElec = tco.totalElec;
+      const annualCons = tco.annualCons;
+      const totalCons = tco.totalCons;
+      const totalTco = tco.totalTco;
+      const hwPct = tco.hwPct;
+      const elecPct = tco.elecPct;
+      const consPct = tco.consPct;
 
       if (outAvgW) outAvgW.textContent = `${weightedW.toFixed(1)} W`;
       if (outKwh) outKwh.textContent = `${annualKwh.toFixed(1)} kWh`;
@@ -1002,8 +1018,11 @@ const payload = {
       if (!cfg.ups || !upsLoadSlider) return;
       const loadW = Math.max(20, Math.min(cfg.ups.watt, Number(upsLoadSlider.value) || 20));
       const pct = Math.min(100, (loadW / Math.max(cfg.ups.watt, 1)) * 100);
-      const rawMin = cfg.ups.halfLoadMin * Math.pow((0.5 * cfg.ups.watt) / Math.max(loadW, 1), 1.15);
-      const clampedMin = Math.max(1, Math.min(240, rawMin));
+      const clampedMin = estimateUpsRuntimeMinutes({
+        upsWattRating: cfg.ups.watt,
+        halfLoadRuntimeMin: cfg.ups.halfLoadMin,
+        loadW,
+      });
 
       if (upsLoadVal) {
         upsLoadVal.textContent = isKo
@@ -1030,10 +1049,12 @@ const payload = {
       const extraW = Math.max(0, Math.min(150, Number(extraLoadSlider.value) || 0));
       const totalPeak = cfg.peakW + extraW;
       const totalTyp = cfg.typicalW + extraW;
-      const minWatt = Math.ceil(totalPeak * 1.4);
-      const vaClasses = [600, 750, 900, 1000, 1200, 1500, 2000, 3000];
-      const neededVa = Math.max(minWatt / 0.6, totalTyp * 2.4);
-      const vaClass = vaClasses.find((v) => v >= neededVa) ?? 3000;
+      const sizing = recommendUpsSizing({
+        peakLoadW: totalPeak,
+        typicalLoadW: totalTyp,
+      });
+      const minWatt = sizing.minUpsWatt;
+      const vaClass = sizing.recommendedVaClass;
 
       if (extraLoadVal) extraLoadVal.textContent = `${extraW} W`;
       if (recWEl) recWEl.textContent = `${minWatt} W`;

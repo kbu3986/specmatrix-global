@@ -528,6 +528,13 @@ const jsonLd = [
       </a>
     </div>
 
+    <div
+      data-affiliate-disclosure="adjacent"
+      class="rounded-lg border border-white/10 bg-[#111111] px-3.5 py-2.5 text-[11px] leading-relaxed text-neutral-300"
+    >
+      {cfg.compliance.disclosures[locale]}
+    </div>
+
     <div class="grid gap-4 md:grid-cols-3">
       {tireCards.map((tire) => (
         <article class="lab-card flex flex-col justify-between p-5 transition-colors hover:border-white/25 hover:bg-[#1c1c1c]">
@@ -612,10 +619,6 @@ const jsonLd = [
         </article>
       ))}
     </div>
-
-    <div class="rounded-lg border border-white/10 bg-[#111111] p-3.5 text-[11px] leading-relaxed text-neutral-400">
-      {cfg.compliance.disclosures[locale]}
-    </div>
   </section>
 
   <!-- Safety Banner -->
@@ -628,6 +631,10 @@ const jsonLd = [
 
 <script>
   import { copyToClipboard } from "../../../lib/clipboard";
+  import {
+    BAR_TO_PSI,
+    computeTirePressure,
+  } from "../../../lib/calculators/tire-pressure";
 
   (() => {
     const dataEl = document.getElementById("tpg-data");
@@ -713,10 +720,6 @@ const jsonLd = [
     let internalRimMm = 21;
     let rimType: "hooked" | "hookless" = "hooked";
     let surfaceId = "smooth";
-
-    const BAR_TO_PSI = 14.5038;
-    const HOOKLESS_MAX_BAR = 5.0;
-    const HOOKLESS_MAX_PSI = 72.5;
 
     function renderPressureGaugeSvg(params: {
       safeFrontBar: number;
@@ -1055,32 +1058,33 @@ const jsonLd = [
         userBarValEl.textContent = `${userTargetBar.toFixed(1)} bar (${userTargetPsi.toFixed(1)} psi)`;
       }
 
-      // Measured width expansion from internal rim width relative to 19mm ETRTO reference
-      const measuredWidthMm = +(tireWidthMm + (internalRimMm - 19) * 0.4).toFixed(1);
-      if (measuredWEl) measuredWEl.textContent = `${measuredWidthMm.toFixed(1)} mm`;
-
-      const frontLoadKg = systemKg * 0.42;
-      const rearLoadKg = systemKg * 0.58;
       const surf = surfaceMap.get(surfaceId) || { id: "smooth", factor: 1.0, label: "Smooth" };
-      const widthScale = Math.pow(28 / Math.max(measuredWidthMm, 22), 1.58);
+      const {
+        measuredWidthMm,
+        frontLoadKg,
+        rearLoadKg,
+        rawFrontBar,
+        rawRearBar,
+        safeFrontBar,
+        safeRearBar,
+        safeFrontPsi,
+        safeRearPsi,
+        isHookless,
+        frontClamped,
+        rearClamped,
+        widthTooNarrowHookless,
+        wideRim28Caution,
+        userOverHookless,
+      } = computeTirePressure({
+        systemKg,
+        tireWidthMm,
+        internalRimMm,
+        rimType,
+        surface: surfaceId,
+        userTargetBar,
+      });
 
-      const calcWheelBar = (wheelKg: number) =>
-        Math.max(2.2, Math.min(8.2, 4.85 * Math.pow(wheelKg / 39, 0.5) * widthScale * surf.factor));
-
-      const rawFrontBar = calcWheelBar(frontLoadKg);
-      const rawRearBar = calcWheelBar(rearLoadKg);
-
-      const isHookless = rimType === "hookless";
-      const widthTooNarrowHookless = isHookless && tireWidthMm < 28;
-      const wideRim28Caution = isHookless && internalRimMm >= 25 && tireWidthMm <= 28;
-      const frontClamped = isHookless && rawFrontBar > HOOKLESS_MAX_BAR;
-      const rearClamped = isHookless && rawRearBar > HOOKLESS_MAX_BAR;
-      const userOverHookless = isHookless && userTargetBar > HOOKLESS_MAX_BAR;
-
-      const safeFrontBar = frontClamped ? HOOKLESS_MAX_BAR : rawFrontBar;
-      const safeRearBar = rearClamped ? HOOKLESS_MAX_BAR : rawRearBar;
-      const safeFrontPsi = frontClamped ? HOOKLESS_MAX_PSI : safeFrontBar * BAR_TO_PSI;
-      const safeRearPsi = rearClamped ? HOOKLESS_MAX_PSI : safeRearBar * BAR_TO_PSI;
+      if (measuredWEl) measuredWEl.textContent = `${measuredWidthMm.toFixed(1)} mm`;
 
       if (frontBarEl) frontBarEl.textContent = `${safeFrontBar.toFixed(2)} bar`;
       if (frontPsiEl) frontPsiEl.textContent = `${safeFrontPsi.toFixed(1)} psi`;

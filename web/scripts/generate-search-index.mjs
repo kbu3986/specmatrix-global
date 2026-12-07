@@ -33,12 +33,14 @@ const CATEGORY_KO = {
   "robot-vacuum": "로봇청소기",
 };
 
-function readJsonSafe(fullPath, fallback) {
-  if (!fs.existsSync(fullPath)) return fallback;
+function readJsonRequired(fullPath) {
+  if (!fs.existsSync(fullPath)) {
+    throw new Error(`[search-index] Required SSOT file missing: ${fullPath}`);
+  }
   try {
     return JSON.parse(fs.readFileSync(fullPath, "utf8"));
-  } catch {
-    return fallback;
+  } catch (err) {
+    throw new Error(`[search-index] Invalid JSON in ${fullPath}: ${err.message}`);
   }
 }
 
@@ -58,7 +60,11 @@ function main() {
     process.exit(1);
   }
 
-  const cfg = readJsonSafe(path.join(REPO_ROOT, "config", "monetization-config.v2.json"), {});
+  const cfg = readJsonRequired(path.join(REPO_ROOT, "config", "monetization-config.v2.json"));
+  const manifest = readJsonRequired(path.join(REPO_ROOT, "data", "pilot-manifest.json"));
+  if (!manifest?.items || typeof manifest.items !== "object") {
+    throw new Error("[search-index] data/pilot-manifest.json missing valid items map");
+  }
   const gate = {
     releaseWaveMax: cfg?.releaseGate?.releaseWaveMax ?? 1,
     minTrustScore: cfg?.releaseGate?.minTrustScore ?? 95,
@@ -145,57 +151,63 @@ function main() {
     },
   ];
 
-  // 2. SKUs, VS pairs, and Matrices across all 4 verticals
+  // 2. SKUs, VS pairs, and Matrices across all 4 verticals (strictly from pilot-manifest.json SSOT)
   for (const v of VERTICALS) {
     const itemsDir = path.join(REPO_ROOT, "data", v, "items");
     const validSlugs = new Set();
+    const approvedSlugs = manifest.items?.[v];
+    if (!Array.isArray(approvedSlugs)) {
+      throw new Error(`[search-index] pilot-manifest.json missing items.${v} array`);
+    }
 
-    if (fs.existsSync(itemsDir)) {
-      const files = fs
-        .readdirSync(itemsDir)
-        .filter((f) => f.endsWith(".json"))
-        .sort();
-
-      for (const f of files) {
-        const item = readJsonSafe(path.join(itemsDir, f), null);
-        if (!item || item.vertical !== v) continue;
-        if (item.release_wave > gate.releaseWaveMax) continue;
-        if (!item.audit?.adversarial_pass) continue;
-        if (item.audit.trust_score < gate.minTrustScore) continue;
-        if (item.audit.info_gain_score < gate.minInfoGainScore) continue;
-        if (!Array.isArray(item.citations) || item.citations.length < gate.minCitations) continue;
-
-        validSlugs.add(item.slug);
-        const enName = item.i18n?.en?.name || item.slug;
-        const koName = item.i18n?.ko?.name || enName;
-        const catEn = String(item.category || "").replace(/-/g, " ");
-        const catKo = CATEGORY_KO[item.category] || catEn;
-        const usPrice = fmtUsd(item.regional_offers?.us?.msrp);
-        const krPrice = fmtKrw(item.regional_offers?.kr?.msrp);
-
-        itemsList.push({
-          t: "sku",
-          v,
-          en: enName,
-          ko: koName,
-          sub_en: `${item.brand} · ${catEn}${usPrice ? ` · ${usPrice}` : ""}`,
-          sub_ko: `${item.brand} · ${catKo}${krPrice ? ` · ${krPrice}` : ""}`,
-          k: [item.brand, item.model_number, item.slug, item.category, v]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase(),
-          p: `/${v}/item/${item.slug}/`,
-        });
+    for (const slug of [...approvedSlugs].sort()) {
+      const itemPath = path.join(itemsDir, `${slug}.json`);
+      const item = readJsonRequired(itemPath);
+      if (!item || item.vertical !== v || item.slug !== slug) {
+        throw new Error(
+          `[search-index] Manifest mismatch in ${itemPath}: expected ${v}/${slug}`
+        );
       }
+      if (item.release_wave > gate.releaseWaveMax) continue;
+      if (!item.audit?.adversarial_pass) continue;
+      if (item.audit.trust_score < gate.minTrustScore) continue;
+      if (item.audit.info_gain_score < gate.minInfoGainScore) continue;
+      if (!Array.isArray(item.citations) || item.citations.length < gate.minCitations) continue;
+
+      validSlugs.add(item.slug);
+      const enName = item.i18n?.en?.name || item.slug;
+      const koName = item.i18n?.ko?.name || enName;
+      const catEn = String(item.category || "").replace(/-/g, " ");
+      const catKo = CATEGORY_KO[item.category] || catEn;
+      const usPrice = fmtUsd(item.regional_offers?.us?.msrp);
+      const krPrice = fmtKrw(item.regional_offers?.kr?.msrp);
+
+      itemsList.push({
+        t: "sku",
+        v,
+        en: enName,
+        ko: koName,
+        sub_en: `${item.brand} · ${catEn}${usPrice ? ` · ${usPrice}` : ""}`,
+        sub_ko: `${item.brand} · ${catKo}${krPrice ? ` · ${krPrice}` : ""}`,
+        k: [item.brand, item.model_number, item.slug, item.category, v]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase(),
+        p: `/${v}/item/${item.slug}/`,
+      });
     }
 
     // VS Insights
-    const rawVs = readJsonSafe(path.join(REPO_ROOT, "data", v, "vs-insights.json"), []);
+    const approvedPairs = Array.isArray(manifest.vs_pairs?.[v])
+      ? new Set(manifest.vs_pairs[v].map(([a, b]) => `${a}-vs-${b}`))
+      : null;
+    const rawVs = readJsonRequired(path.join(REPO_ROOT, "data", v, "vs-insights.json"));
     const vsArr = Array.isArray(rawVs)
       ? rawVs
       : rawVs?.pairs || rawVs?.vs || rawVs?.insights || rawVs?.vs_insights || [];
     for (const vs of vsArr) {
       if (!vs || vs.vertical !== v) continue;
+      if (approvedPairs && !approvedPairs.has(vs.pair_slug)) continue;
       if (vs.release_wave > gate.releaseWaveMax) continue;
       if (vs.info_gain_score < gate.minInfoGainScore) continue;
       if (!validSlugs.has(vs.slug_a) || !validSlugs.has(vs.slug_b)) continue;
@@ -213,12 +225,16 @@ function main() {
     }
 
     // Matrices & Compat guides
-    const rawMat = readJsonSafe(path.join(REPO_ROOT, "data", v, "matrices.json"), []);
+    const approvedMatrices = Array.isArray(manifest.matrix_compat?.[v])
+      ? new Set(manifest.matrix_compat[v].map((m) => `${m.archetype}:${m.slug}`))
+      : null;
+    const rawMat = readJsonRequired(path.join(REPO_ROOT, "data", v, "matrices.json"));
     const matArr = Array.isArray(rawMat)
       ? rawMat
       : rawMat?.matrices || rawMat?.pages || rawMat?.matrix_pages || [];
     for (const m of matArr) {
       if (!m || m.vertical !== v) continue;
+      if (approvedMatrices && !approvedMatrices.has(`${m.archetype}:${m.slug}`)) continue;
       if (m.release_wave > gate.releaseWaveMax) continue;
 
       matricesList.push({
@@ -235,7 +251,7 @@ function main() {
   }
 
   // 3. 30 Airlines
-  const rawAirlines = readJsonSafe(path.join(REPO_ROOT, "data", "wattcheck", "airlines.json"), []);
+  const rawAirlines = readJsonRequired(path.join(REPO_ROOT, "data", "wattcheck", "airlines.json"));
   const airlines = Array.isArray(rawAirlines) ? rawAirlines : rawAirlines?.airlines || [];
   for (const a of airlines) {
     if (!a || !a.iata_code) continue;

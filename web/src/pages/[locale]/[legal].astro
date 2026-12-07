@@ -532,6 +532,87 @@ const lhRedirPct = telemetry ? +((telemetry.link_health.redirect / lhTotal) * 10
 const lhBotPct = telemetry ? +((telemetry.link_health.bot_challenge / lhTotal) * 100).toFixed(1) : 0;
 const lhDeadPct = telemetry ? +((telemetry.link_health.dead / lhTotal) * 100).toFixed(1) : 0;
 
+const linkHealthAudited = Boolean(
+  telemetry && telemetry.link_health.audited_at && telemetry.link_health.total_unique_urls > 0
+);
+const linkHealthPassed = Boolean(linkHealthAudited && telemetry!.link_health.dead === 0);
+const stage6Audited = Boolean(telemetry && telemetry.stage6_qa.audited_at);
+const stage6Passed = Boolean(stage6Audited && telemetry!.stage6_qa.overall_passed);
+const skuPassRatePct =
+  telemetry && telemetry.totals.skus_total > 0
+    ? +((telemetry.totals.skus_passed / telemetry.totals.skus_total) * 100).toFixed(1)
+    : 0;
+const allSkusPassed = Boolean(
+  telemetry &&
+    telemetry.totals.skus_total > 0 &&
+    telemetry.totals.skus_passed === telemetry.totals.skus_total &&
+    telemetry.totals.skus_failed === 0
+);
+const overallAuditPending = Boolean(
+  telemetry && !telemetry.overall_passed && (!stage6Audited || !linkHealthAudited)
+);
+const overallBadgeClass = telemetry?.overall_passed
+  ? "badge-pass"
+  : overallAuditPending
+    ? "badge-caution"
+    : "badge-fail";
+const overallDotClass = telemetry?.overall_passed
+  ? "bg-emerald-300"
+  : overallAuditPending
+    ? "bg-amber-300"
+    : "bg-rose-400";
+const overallGateLabel = telemetry?.overall_passed
+  ? isKo
+    ? `파이프라인 상태 ${telemetry.circuit_breaker.status} · 전체 게이트 통과`
+    : `PIPELINE ${telemetry.circuit_breaker.status} · ALL GATES PASSED`
+  : overallAuditPending
+    ? isKo
+      ? `파이프라인 상태 ${telemetry?.circuit_breaker.status ?? "PENDING"} · 감사 리포트 대기`
+      : `PIPELINE ${telemetry?.circuit_breaker.status ?? "PENDING"} · AUDIT PENDING`
+    : isKo
+      ? `파이프라인 상태 ${telemetry?.circuit_breaker.status ?? "FAIL"} · 게이트 실패`
+      : `PIPELINE ${telemetry?.circuit_breaker.status ?? "FAIL"} · GATE FAILED`;
+const circuitBreakerTextClass =
+  telemetry?.circuit_breaker.status === "GREEN"
+    ? "text-emerald-300"
+    : telemetry?.circuit_breaker.status === "YELLOW_HOLD" || telemetry?.circuit_breaker.status === "PENDING"
+      ? "text-amber-300"
+      : "text-rose-400";
+const linkGateBadgeClass = linkHealthPassed
+  ? "badge-pass"
+  : !linkHealthAudited
+    ? "badge-caution"
+    : "badge-fail";
+const linkGateBadgeLabel = linkHealthPassed
+  ? "0-404 GATE PASS"
+  : !linkHealthAudited
+    ? isKo
+      ? "링크 감사 대기"
+      : "AUDIT PENDING"
+    : isKo
+      ? `데드링크 ${telemetry!.link_health.dead}건 · 게이트 실패`
+      : `${telemetry!.link_health.dead} DEAD · GATE FAIL`;
+const deadBoxClass = linkHealthPassed
+  ? "border-emerald-800/50 bg-[#0d261a]"
+  : !linkHealthAudited
+    ? "border-amber-700/50 bg-[#291e09]"
+    : "border-rose-700/60 bg-[#2b1015]";
+const deadLabelClass = linkHealthPassed
+  ? "text-emerald-200"
+  : !linkHealthAudited
+    ? "text-amber-200"
+    : "text-rose-200";
+const deadDotClass = linkHealthPassed
+  ? "bg-emerald-300"
+  : !linkHealthAudited
+    ? "bg-amber-300"
+    : "bg-rose-400";
+const deadValueClass = linkHealthPassed
+  ? "text-emerald-300"
+  : !linkHealthAudited
+    ? "text-amber-300"
+    : "text-rose-300";
+
 function extractHost(urlStr: string): string {
   try {
     return new URL(urlStr).hostname.replace(/^www\./i, "");
@@ -637,11 +718,9 @@ const jsonLd = [
       <!-- Showcase Telemetry Hero -->
       <header class="lab-card p-6 sm:p-8">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="badge-pass font-mono">
-            <span class="inline-block h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true"></span>
-            {isKo
-              ? `파이프라인 상태 ${telemetry.circuit_breaker.status} · 전체 게이트 통과`
-              : `PIPELINE ${telemetry.circuit_breaker.status} · ALL GATES PASSED`}
+          <span class={`${overallBadgeClass} font-mono`}>
+            <span class={`inline-block h-1.5 w-1.5 rounded-full ${overallDotClass}`} aria-hidden="true"></span>
+            {overallGateLabel}
           </span>
           <span class="badge-info font-mono uppercase">{legal}</span>
           <span class="rounded border border-white/12 bg-[#111111] px-2 py-0.5 font-mono text-[11px] text-[#9a9a9a]">
@@ -700,13 +779,17 @@ const jsonLd = [
             <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
               {isKo ? "검증 완료 SKU" : "VERIFIED SKUS"}
             </div>
-            <div class="kpi-value mt-1.5 font-mono text-xl font-bold text-emerald-300">
+            <div class={`kpi-value mt-1.5 font-mono text-xl font-bold ${allSkusPassed ? "text-emerald-300" : "text-rose-400"}`}>
               {telemetry.totals.skus_passed}/{telemetry.totals.skus_total}
             </div>
             <div class="mt-1 font-mono text-[11px] text-[#9a9a9a]">
-              {isKo
-                ? `100% 통과 · 모순 ${telemetry.totals.total_contradictions}건`
-                : `100% PASS · ${telemetry.totals.total_contradictions} contradictions`}
+              {allSkusPassed
+                ? isKo
+                  ? `100% 통과 · 모순 ${telemetry.totals.total_contradictions}건`
+                  : `100% PASS · ${telemetry.totals.total_contradictions} contradictions`
+                : isKo
+                  ? `${skuPassRatePct}% 통과 · 실패 ${telemetry.totals.skus_failed}건 · 모순 ${telemetry.totals.total_contradictions}건`
+                  : `${skuPassRatePct}% PASS · ${telemetry.totals.skus_failed} failed · ${telemetry.totals.total_contradictions} contradictions`}
             </div>
           </div>
 
@@ -714,7 +797,7 @@ const jsonLd = [
             <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
               {isKo ? "서킷 브레이커" : "CIRCUIT BREAKER"}
             </div>
-            <div class="kpi-value mt-1.5 font-mono text-xl font-bold text-emerald-300">
+            <div class={`kpi-value mt-1.5 font-mono text-xl font-bold ${circuitBreakerTextClass}`}>
               {telemetry.circuit_breaker.status}
             </div>
             <div class="mt-1 font-mono text-[11px] text-[#9a9a9a]">
@@ -754,10 +837,14 @@ const jsonLd = [
 
           <div class="lab-card p-4">
             <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
-              {isKo ? "원천 링크 0-404" : "CITATION LINK HEALTH"}
+              {isKo ? "원천 링크 건전성" : "CITATION LINK HEALTH"}
             </div>
-            <div class="kpi-value mt-1.5 font-mono text-xl font-bold text-emerald-300">
-              {telemetry.link_health.dead} {isKo ? "데드링크" : "Dead"}
+            <div class={`kpi-value mt-1.5 font-mono text-xl font-bold ${deadValueClass}`}>
+              {linkHealthAudited
+                ? `${telemetry.link_health.dead} ${isKo ? "데드링크" : "Dead"}`
+                : isKo
+                  ? "감사 대기"
+                  : "Pending"}
             </div>
             <div class="mt-1 font-mono text-[11px] text-[#9a9a9a]">
               {isKo
@@ -770,13 +857,25 @@ const jsonLd = [
             <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9a9a9a]">
               {isKo ? "STAGE 6 정적 QA" : "STAGE 6 HTML QA"}
             </div>
-            <div class="kpi-value mt-1.5 font-mono text-xl font-bold text-white">
-              {formatInt(telemetry.stage6_qa.html_files)} {isKo ? "페이지" : "Pages"}
+            <div class={`kpi-value mt-1.5 font-mono text-xl font-bold ${stage6Passed ? "text-white" : !stage6Audited ? "text-amber-300" : "text-rose-400"}`}>
+              {stage6Audited
+                ? `${formatInt(telemetry.stage6_qa.html_files)} ${isKo ? "페이지" : "Pages"}`
+                : isKo
+                  ? "감사 대기"
+                  : "Pending"}
             </div>
             <div class="mt-1 font-mono text-[11px] text-[#9a9a9a]">
-              {isKo
-                ? `링크 ${formatInt(telemetry.stage6_qa.internal_links_checked)} · JSON-LD ${formatInt(telemetry.stage6_qa.jsonld_blocks_checked)}`
-                : `${formatInt(telemetry.stage6_qa.internal_links_checked)} links · ${formatInt(telemetry.stage6_qa.jsonld_blocks_checked)} JSON-LD`}
+              {stage6Passed
+                ? isKo
+                  ? `PASS · 링크 ${formatInt(telemetry.stage6_qa.internal_links_checked)} · JSON-LD ${formatInt(telemetry.stage6_qa.jsonld_blocks_checked)}`
+                  : `PASS · ${formatInt(telemetry.stage6_qa.internal_links_checked)} links · ${formatInt(telemetry.stage6_qa.jsonld_blocks_checked)} JSON-LD`
+                : !stage6Audited
+                  ? isKo
+                    ? "빌드 후 Stage 6 QA 실행 필요"
+                    : "Run Stage 6 QA after build"
+                  : isKo
+                    ? `FAIL · 결함 ${telemetry.stage6_qa.failures_count}건`
+                    : `FAIL · ${telemetry.stage6_qa.failures_count} failures`}
             </div>
           </div>
         </div>
@@ -796,8 +895,8 @@ const jsonLd = [
                   : `${telemetry.link_health.total_unique_urls} Unique URLs Audited — ${telemetry.link_health.dead} Dead Links (${telemetry.link_health.dead_rate_pct.toFixed(1)}%)`}
               </h2>
             </div>
-            <span class="badge-pass font-mono text-[10px]">
-              0-404 GATE PASS
+            <span class={`${linkGateBadgeClass} font-mono text-[10px]`}>
+              {linkGateBadgeLabel}
             </span>
           </div>
 
@@ -837,19 +936,23 @@ const jsonLd = [
               </div>
               <div class="mt-0.5 text-sm font-bold text-white">{telemetry.link_health.bot_challenge}</div>
             </div>
-            <div class="rounded border border-emerald-800/50 bg-[#0d261a] px-2.5 py-2">
-              <div class="flex items-center gap-1.5 text-emerald-200">
-                <span class="h-2 w-2 rounded-full bg-emerald-300"></span>
+            <div class={`rounded border px-2.5 py-2 ${deadBoxClass}`}>
+              <div class={`flex items-center gap-1.5 ${deadLabelClass}`}>
+                <span class={`h-2 w-2 rounded-full ${deadDotClass}`}></span>
                 <span>{isKo ? "데드 (404)" : "Dead (404)"}</span>
               </div>
-              <div class="mt-0.5 text-sm font-bold text-emerald-300">{telemetry.link_health.dead}</div>
+              <div class={`mt-0.5 text-sm font-bold ${deadValueClass}`}>{telemetry.link_health.dead}</div>
             </div>
           </div>
 
           <p class="mt-2.5 text-[11px] leading-relaxed text-[#9a9a9a]">
-            {isKo
-              ? `원천 출처 ${telemetry.link_health.by_source_kind.citation.total}건(${telemetry.link_health.by_source_kind.citation.ok} 정상 · ${telemetry.link_health.by_source_kind.citation.redirect} 리다이렉트 · ${telemetry.link_health.by_source_kind.citation.bot_challenge} WAF), 항공사 규정 ${telemetry.link_health.by_source_kind.airline_policy.total}건, 리테일러 딥링크 ${telemetry.link_health.by_source_kind.coupang_deeplink.total}건 전수 점검 결과 404/DNS 장애 0건.`
-              : `Audited ${telemetry.link_health.by_source_kind.citation.total} primary citations (${telemetry.link_health.by_source_kind.citation.ok} OK, ${telemetry.link_health.by_source_kind.citation.redirect} redirect, ${telemetry.link_health.by_source_kind.citation.bot_challenge} WAF), ${telemetry.link_health.by_source_kind.airline_policy.total} airline policies, and ${telemetry.link_health.by_source_kind.coupang_deeplink.total} store deeplinks with 0 broken links.`}
+            {linkHealthAudited
+              ? isKo
+                ? `원천 출처 ${telemetry.link_health.by_source_kind.citation.total}건(${telemetry.link_health.by_source_kind.citation.ok} 정상 · ${telemetry.link_health.by_source_kind.citation.redirect} 리다이렉트 · ${telemetry.link_health.by_source_kind.citation.bot_challenge} WAF), 항공사 규정 ${telemetry.link_health.by_source_kind.airline_policy.total}건, 리테일러 딥링크 ${telemetry.link_health.by_source_kind.coupang_deeplink.total}건 전수 점검 결과 404/DNS 장애 ${telemetry.link_health.dead}건.`
+                : `Audited ${telemetry.link_health.by_source_kind.citation.total} primary citations (${telemetry.link_health.by_source_kind.citation.ok} OK, ${telemetry.link_health.by_source_kind.citation.redirect} redirect, ${telemetry.link_health.by_source_kind.citation.bot_challenge} WAF), ${telemetry.link_health.by_source_kind.airline_policy.total} airline policies, and ${telemetry.link_health.by_source_kind.coupang_deeplink.total} store deeplinks with ${telemetry.link_health.dead} broken links.`
+              : isKo
+                ? "외부 링크 건전성 리포트(link-health-report.json)가 아직 생성되지 않았습니다."
+                : "External link health audit report (link-health-report.json) has not been generated yet."}
           </p>
         </div>
 
@@ -876,8 +979,9 @@ const jsonLd = [
             </div>
             <div class="flex items-center justify-between py-2">
               <dt class="text-[#9a9a9a]">{isKo ? "결정론적 물리·수학 검산" : "Deterministic Physics/Math Checks"}</dt>
-              <dd class="font-bold text-emerald-300">
-                {telemetry.totals.total_adversarial_checks} PASS
+              <dd class={`font-bold ${allSkusPassed && telemetry.totals.total_contradictions === 0 ? "text-emerald-300" : "text-rose-400"}`}>
+                {telemetry.totals.total_adversarial_checks}{" "}
+                {allSkusPassed && telemetry.totals.total_contradictions === 0 ? "PASS" : "CHECK"}
               </dd>
             </div>
             <div class="flex items-center justify-between py-2">

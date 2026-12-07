@@ -621,14 +621,17 @@ const jsonLd = [
       <span id="tpk-match-count" class="font-mono text-xs font-semibold text-neutral-300"></span>
     </div>
 
+    <div
+      data-affiliate-disclosure="adjacent"
+      class="rounded-lg border border-white/10 bg-[#111111] px-3.5 py-2.5 text-[11px] leading-relaxed text-neutral-300"
+    >
+      {cfg.compliance.disclosures[locale]}
+    </div>
+
     <div id="tpk-results-grid" class="grid gap-4 md:grid-cols-2">
       <div class="lab-card p-6 text-center text-xs text-neutral-400 md:col-span-2">
         {isKo ? "추천 전력 키트 계산 중..." : "Computing optimal travel power kit rankings..."}
       </div>
-    </div>
-
-    <div class="rounded-lg border border-white/10 bg-[#111111] p-3.5 text-[11px] leading-relaxed text-neutral-400">
-      {cfg.compliance.disclosures[locale]}
     </div>
   </section>
 

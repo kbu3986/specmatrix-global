@@ -33,6 +33,82 @@ export const FORBIDDEN_YMYL_PATTERNS = [
   { id: "ko_medical_treatment", regex: /질병을?\s*(치료|완치|예방)/i },
 ];
 
+export const SECRET_AND_PII_PATTERNS = [
+  {
+    id: "windows_user_path",
+    code: "PII_LOCAL_PATH_LEAK",
+    regex: /[A-Za-z]:(?:\\|\\\\|\/)Users(?:\\|\\\\|\/)/i,
+    label: "Local Windows user path",
+  },
+  {
+    id: "unix_users_home_path",
+    code: "PII_UNIX_HOME_PATH_LEAK",
+    regex: /(?:^|[\s"'(\[=,;`])\/Users\/[A-Za-z0-9._-]+\//,
+    label: "Local macOS/Unix /Users/ home path",
+  },
+  {
+    id: "unix_linux_home_path",
+    code: "PII_UNIX_HOME_PATH_LEAK",
+    regex: /(?:^|[\s"'(\[=,;`])\/home\/[A-Za-z0-9._-]+\//,
+    label: "Local Linux/Unix /home/ path",
+  },
+  {
+    id: "gemini_config_dir",
+    code: "PII_GEMINI_DIR_LEAK",
+    regex: /(?:^|[\s"'(\[=,;`\\\/])\.gemini(?:[\\\/]|$|\b)/i,
+    label: "Local .gemini agent directory reference",
+  },
+  {
+    id: "pem_private_key",
+    code: "SECRET_PEM_PRIVATE_KEY",
+    regex: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
+    label: "PEM private key header",
+  },
+  {
+    id: "gcp_service_account_email",
+    code: "SECRET_GCP_SA_EMAIL",
+    regex: /[A-Za-z0-9._-]+@[A-Za-z0-9._-]+\.iam\.gserviceaccount\.com\b/i,
+    label: "GCP service account email",
+  },
+  {
+    id: "google_api_key",
+    code: "SECRET_GOOGLE_API_KEY",
+    regex: /\bAIza[0-9A-Za-z_-]{16,}\b/,
+    label: "Google API key token (AIza...)",
+  },
+  {
+    id: "github_token",
+    code: "SECRET_GITHUB_TOKEN",
+    regex: /\b(?:ghp_[0-9A-Za-z]{12,}|github_pat_[0-9A-Za-z_]{16,})\b/,
+    label: "GitHub personal access token",
+  },
+  {
+    id: "google_oauth_token",
+    code: "SECRET_GOOGLE_OAUTH_TOKEN",
+    regex: /\bya29\.[0-9A-Za-z._-]{12,}\b/,
+    label: "Google OAuth2 access token (ya29....)",
+  },
+];
+
+/**
+ * Scan raw text for local PII paths, agent directories, or credential/secret leaks.
+ */
+export function scanSecretAndPiiLeaks(text) {
+  const source = String(text || "");
+  const hits = [];
+  for (const rule of SECRET_AND_PII_PATTERNS) {
+    const match = source.match(rule.regex);
+    if (match) {
+      hits.push({
+        id: rule.id,
+        code: rule.code,
+        label: rule.label,
+      });
+    }
+  }
+  return hits;
+}
+
 function makeError(code, field, message) {
   return { code, field, message };
 }
@@ -428,6 +504,48 @@ export function verifyWattCheckPhysics(item) {
 }
 
 /**
+ * Scan any nested JSON object/array/string for forbidden YMYL accusation or medical claim terms (SM-05).
+ */
+export function scanObjectForYmylForbiddenTerms(value, prefix = "") {
+  const hits = [];
+  const strings = collectStrings(value, prefix, []);
+  for (const { field, text } of strings) {
+    for (const rule of FORBIDDEN_YMYL_PATTERNS) {
+      const match = text.match(rule.regex);
+      if (match) {
+        hits.push({
+          rule_id: rule.id,
+          field,
+          matched: match[0],
+        });
+      }
+    }
+  }
+  return hits;
+}
+
+/**
+ * Scan plain/visible text for forbidden YMYL accusation or medical claim terms (SM-05).
+ */
+export function scanTextForYmylForbiddenTerms(text) {
+  const source = String(text || "");
+  const hits = [];
+  for (const rule of FORBIDDEN_YMYL_PATTERNS) {
+    const match = source.match(rule.regex);
+    if (match) {
+      const idx = match.index ?? 0;
+      const snippet = source.slice(Math.max(0, idx - 30), Math.min(source.length, idx + 45));
+      hits.push({
+        rule_id: rule.id,
+        matched: match[0],
+        snippet,
+      });
+    }
+  }
+  return hits;
+}
+
+/**
  * Scan PureGram textual content for forbidden YMYL accusation or medical claim terms (SM-05).
  */
 export function scanYmylForbiddenTerms(item) {
@@ -440,19 +558,7 @@ export function scanYmylForbiddenTerms(item) {
   ];
 
   for (const target of targets) {
-    const strings = collectStrings(target.value, target.prefix, []);
-    for (const { field, text } of strings) {
-      for (const rule of FORBIDDEN_YMYL_PATTERNS) {
-        const match = text.match(rule.regex);
-        if (match) {
-          hits.push({
-            rule_id: rule.id,
-            field,
-            matched: match[0],
-          });
-        }
-      }
-    }
+    hits.push(...scanObjectForYmylForbiddenTerms(target.value, target.prefix));
   }
   return hits;
 }

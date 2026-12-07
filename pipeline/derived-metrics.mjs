@@ -10,167 +10,66 @@
  *  - computeVsDiffTable(itemA, itemB, fx)
  */
 
-export const DEFAULT_FX_RATES = {
-  base: "USD",
-  source: "fallback-baseline",
-  updated_at: "2026-11-22",
-  rates: {
-    USD: 1.0,
-    KRW: 1400.0,
-    JPY: 154.0,
-    EUR: 0.94,
-    GBP: 0.79,
-  },
+import {
+  DEFAULT_FX_RATES,
+  HOMETECH_ELEC_RATES,
+  WATTCHECK_REFERENCE_DEVICES,
+  WATTCHECK_REFERENCE_DEVICES_LIST,
+  computeCycleGearDerivedCore,
+  computeHomeTechDerivedCore,
+  computePureGramDerivedCore,
+  computeWattCheckDerivedCore,
+  convertCurrency,
+  isSamePureGramBenchmarkUnit,
+  roundTo as round,
+} from "../shared/derived-core.mjs";
+
+export {
+  DEFAULT_FX_RATES,
+  HOMETECH_ELEC_RATES,
+  WATTCHECK_REFERENCE_DEVICES,
+  WATTCHECK_REFERENCE_DEVICES_LIST,
+  convertCurrency,
+  isSamePureGramBenchmarkUnit,
 };
-
-export const WATTCHECK_REFERENCE_DEVICES = {
-  iphone_16_pro: { label: "iPhone 16 Pro", wh: 13.8 },
-  macbook_pro_16: { label: "MacBook Pro 16", wh: 100.0 },
-  steam_deck_oled: { label: "Steam Deck OLED", wh: 50.0 },
-};
-
-function round(val, decimals = 2) {
-  if (typeof val !== "number" || !Number.isFinite(val)) return null;
-  const factor = 10 ** decimals;
-  return Math.round((val + Number.EPSILON) * factor) / factor;
-}
-
-function getRatesMap(fx) {
-  const raw = fx?.rates && typeof fx.rates === "object" ? fx.rates : fx;
-  return {
-    ...DEFAULT_FX_RATES.rates,
-    ...(raw && typeof raw === "object" ? raw : {}),
-  };
-}
-
-export function convertCurrency(amount, fromCurrency, toCurrency, fx) {
-  if (typeof amount !== "number" || !Number.isFinite(amount)) return null;
-  if (fromCurrency === toCurrency) return amount;
-  const rates = getRatesMap(fx);
-  const fromRate = rates[fromCurrency];
-  const toRate = rates[toCurrency];
-  if (!fromRate || !toRate) {
-    throw new Error(`Missing FX rate for currency conversion: ${fromCurrency} -> ${toCurrency}`);
-  }
-  const usd = fromCurrency === "USD" ? amount : amount / fromRate;
-  return toCurrency === "USD" ? usd : usd * toRate;
-}
-
-function extractBenchmarkPrices(item, fx) {
-  const usOffer = item?.regional_offers?.us;
-  const krOffer = item?.regional_offers?.kr;
-
-  let msrpUsd = null;
-  let msrpKrw = null;
-
-  if (usOffer && typeof usOffer.msrp === "number" && Number.isFinite(usOffer.msrp)) {
-    msrpUsd = convertCurrency(usOffer.msrp, usOffer.currency || "USD", "USD", fx);
-  }
-  if (krOffer && typeof krOffer.msrp === "number" && Number.isFinite(krOffer.msrp)) {
-    msrpKrw = convertCurrency(krOffer.msrp, krOffer.currency || "KRW", "KRW", fx);
-  }
-
-  if (msrpKrw === null && msrpUsd !== null) {
-    msrpKrw = convertCurrency(msrpUsd, "USD", "KRW", fx);
-  }
-  if (msrpUsd === null && msrpKrw !== null) {
-    msrpUsd = convertCurrency(msrpKrw, "KRW", "USD", fx);
-  }
-
-  const fxImpliedKrw = msrpUsd !== null ? Math.round(convertCurrency(msrpUsd, "USD", "KRW", fx)) : null;
-  const krImportPremiumPct =
-    msrpKrw !== null && fxImpliedKrw && fxImpliedKrw > 0
-      ? round(((msrpKrw - fxImpliedKrw) / fxImpliedKrw) * 100, 1)
-      : null;
-
-  return {
-    msrp_usd: round(msrpUsd, 2),
-    msrp_krw: msrpKrw !== null ? Math.round(msrpKrw) : null,
-    fx_implied_krw: fxImpliedKrw,
-    kr_import_premium_pct: krImportPremiumPct,
-  };
-}
 
 /**
  * Deterministic derived metrics for WattCheck (Power Banks, GaN Chargers, Power Stations).
  */
 export function computeWattCheckDerived(item, fx = DEFAULT_FX_RATES) {
-  const specs = item.specs;
-  const prices = extractBenchmarkPrices(item, fx);
-
-  const weightG = specs.weight_g;
-  const maxTotalW = specs.max_total_output_w;
-  const dims = specs.dimensions_mm;
-  const volumeCm3 =
-    dims && dims.l > 0 && dims.w > 0 && dims.h > 0
-      ? round((dims.l * dims.w * dims.h) / 1000, 1)
-      : null;
-
-  const wPer100g = round((maxTotalW / weightG) * 100, 2);
-  const wPer100cm3 = volumeCm3 ? round((maxTotalW / volumeCm3) * 100, 2) : null;
-  const usdPer10w = prices.msrp_usd !== null ? round(prices.msrp_usd / (maxTotalW / 10), 2) : null;
-  const krwPer10w = prices.msrp_krw !== null ? Math.round(prices.msrp_krw / (maxTotalW / 10)) : null;
-
-  const certificationsCount = [
-    specs.ul_etl_certified,
-    specs.ce_certified,
-    specs.ccc_certified,
-    specs.pse_certified,
-    specs.kc_certified,
-  ].filter(Boolean).length;
-
-  let usableWh = null;
-  let whPer100g = null;
-  let usableWhPer100g = null;
-  let referenceDeviceCharges = null;
-  let usdPer10wh = null;
-  let krwPer10wh = null;
-
-  if (specs.has_battery && typeof specs.battery_energy_wh === "number" && specs.battery_energy_wh > 0) {
-    const wh = specs.battery_energy_wh;
-    const effPct =
-      typeof specs.conversion_efficiency_pct === "number" && specs.conversion_efficiency_pct > 0
-        ? specs.conversion_efficiency_pct
-        : 80;
-
-    const rawUsableWh = wh * (effPct / 100);
-    usableWh = round(rawUsableWh, 2);
-    whPer100g = round((wh / weightG) * 100, 2);
-    usableWhPer100g = round((rawUsableWh / weightG) * 100, 2);
-    referenceDeviceCharges = {
-      iphone_16_pro: round(rawUsableWh / WATTCHECK_REFERENCE_DEVICES.iphone_16_pro.wh, 2),
-      macbook_pro_16: round(rawUsableWh / WATTCHECK_REFERENCE_DEVICES.macbook_pro_16.wh, 2),
-      steam_deck_oled: round(rawUsableWh / WATTCHECK_REFERENCE_DEVICES.steam_deck_oled.wh, 2),
-    };
-    usdPer10wh = prices.msrp_usd !== null ? round(prices.msrp_usd / (wh / 10), 2) : null;
-    krwPer10wh = prices.msrp_krw !== null ? Math.round(prices.msrp_krw / (wh / 10)) : null;
-  }
-
-  const isBattery = specs.has_battery === true && usableWh !== null;
+  const core = computeWattCheckDerivedCore(item, fx);
+  const isBattery = core.hasBattery && core.usableWh !== null;
   const coreDerivedMetrics = isBattery
-    ? [usableWh, whPer100g, wPer100g, referenceDeviceCharges.iphone_16_pro, usdPer10wh, krwPer10wh]
-    : [wPer100g, wPer100cm3, usdPer10w, krwPer10w, volumeCm3];
+    ? [
+        core.usableWh,
+        core.whPer100g,
+        core.wPer100g,
+        core.referenceDeviceCharges?.iphone_16_pro,
+        core.usdPer10wh,
+        core.krwPer10wh,
+      ]
+    : [core.wPer100g, core.wPer100cm3, core.usdPer10w, core.krwPer10w, core.volumeCm3];
 
   return {
     vertical: "wattcheck",
-    has_battery: specs.has_battery,
-    ...prices,
-    usable_wh: usableWh,
-    wh_per_100g: whPer100g,
-    usable_wh_per_100g: usableWhPer100g,
-    w_per_100g: wPer100g,
-    volume_cm3: volumeCm3,
-    w_per_100cm3: wPer100cm3,
-    reference_device_charges: referenceDeviceCharges,
-    usd_per_10wh: usdPer10wh,
-    krw_per_10wh: krwPer10wh,
-    usd_per_10w: usdPer10w,
-    krw_per_10w: krwPer10w,
+    has_battery: core.hasBattery,
+    ...core.prices,
+    usable_wh: core.usableWh,
+    wh_per_100g: core.whPer100g,
+    usable_wh_per_100g: core.usableWhPer100g,
+    w_per_100g: core.wPer100g,
+    volume_cm3: core.volumeCm3,
+    w_per_100cm3: core.wPer100cm3,
+    reference_device_charges: core.referenceDeviceCharges,
+    usd_per_10wh: core.usdPer10wh,
+    krw_per_10wh: core.krwPer10wh,
+    usd_per_10w: core.usdPer10w,
+    krw_per_10w: core.krwPer10w,
     primary_cost_basis: isBattery ? "per_10wh" : "per_10w",
-    primary_cost_usd: isBattery ? usdPer10wh : usdPer10w,
-    primary_cost_krw: isBattery ? krwPer10wh : krwPer10w,
-    ports_count: Array.isArray(specs.ports) ? specs.ports.length : 0,
-    certifications_count: certificationsCount,
+    primary_cost_usd: isBattery ? core.usdPer10wh : core.usdPer10w,
+    primary_cost_krw: isBattery ? core.krwPer10wh : core.krwPer10w,
+    ports_count: core.portsCount,
+    certifications_count: core.certCount,
     derived_metric_count: coreDerivedMetrics.filter((v) => v !== null && v !== undefined).length,
   };
 }
@@ -179,119 +78,33 @@ export function computeWattCheckDerived(item, fx = DEFAULT_FX_RATES) {
  * Deterministic derived metrics for PureGram (Energy Gels, Electrolytes, Creatine, Carb Mixes).
  */
 export function computePureGramDerived(item, fx = DEFAULT_FX_RATES) {
-  const pkg = item.package_spec;
-  const nut = item.nutrition_label;
-  const dm = item.derived_math;
-  const prices = extractBenchmarkPrices(item, fx);
-
-  const benchmarkUnitsPerPack = dm.total_pure_active_g / dm.benchmark_unit_g;
-  const trueCostUsd =
-    prices.msrp_usd !== null && benchmarkUnitsPerPack > 0
-      ? round(prices.msrp_usd / benchmarkUnitsPerPack, 2)
-      : null;
-  const trueCostKrw =
-    prices.msrp_krw !== null && benchmarkUnitsPerPack > 0
-      ? Math.round(prices.msrp_krw / benchmarkUnitsPerPack)
-      : null;
-
-  const costPerServingUsd =
-    prices.msrp_usd !== null && pkg.total_servings > 0
-      ? round(prices.msrp_usd / pkg.total_servings, 2)
-      : null;
-  const costPerServingKrw =
-    prices.msrp_krw !== null && pkg.total_servings > 0
-      ? Math.round(prices.msrp_krw / pkg.total_servings)
-      : null;
-
-  const purityPct = round(dm.purity_pct, 2);
-  const fillerTaxPct = round(100 - dm.purity_pct, 2);
-
-  let servingsPerHour90g = null;
-  let raceFueling90gHrCostUsd = null;
-  let raceFueling90gHrCostKrw = null;
-
-  if (nut.active_ingredient_type === "carbohydrates" && nut.active_per_serving_g > 0) {
-    const rawServings90 = 90 / nut.active_per_serving_g;
-    servingsPerHour90g = round(rawServings90, 2);
-    if (prices.msrp_usd !== null && pkg.total_servings > 0) {
-      raceFueling90gHrCostUsd = round(rawServings90 * (prices.msrp_usd / pkg.total_servings), 2);
-    }
-    if (prices.msrp_krw !== null && pkg.total_servings > 0) {
-      raceFueling90gHrCostKrw = Math.round(rawServings90 * (prices.msrp_krw / pkg.total_servings));
-    }
-  }
-
-  const costPer30ServingsUsd =
-    prices.msrp_usd !== null && pkg.total_servings > 0
-      ? round((prices.msrp_usd / pkg.total_servings) * 30, 2)
-      : null;
-  const costPer30ServingsKrw =
-    prices.msrp_krw !== null && pkg.total_servings > 0
-      ? Math.round((prices.msrp_krw / pkg.total_servings) * 30)
-      : null;
-
+  const core = computePureGramDerivedCore(item, fx);
   const coreDerivedMetrics = [
-    trueCostUsd,
-    trueCostKrw,
-    fillerTaxPct,
-    costPerServingUsd,
-    raceFueling90gHrCostUsd ?? costPer30ServingsUsd,
+    core.trueCostUsd,
+    core.trueCostKrw,
+    core.fillerTaxPct,
+    core.costPerServingUsd,
+    core.raceFueling90gHrCostUsd ?? core.costPer30ServingsUsd,
   ];
 
   return {
     vertical: "puregram",
-    active_ingredient_type: nut.active_ingredient_type,
-    benchmark_unit_g: dm.benchmark_unit_g,
-    benchmark_units_per_pack: round(benchmarkUnitsPerPack, 2),
-    ...prices,
-    true_cost_per_benchmark_unit_usd: trueCostUsd,
-    true_cost_per_benchmark_unit_krw: trueCostKrw,
-    cost_per_serving_usd: costPerServingUsd,
-    cost_per_serving_krw: costPerServingKrw,
-    cost_per_30_servings_usd: costPer30ServingsUsd,
-    cost_per_30_servings_krw: costPer30ServingsKrw,
-    purity_pct: purityPct,
-    filler_tax_pct: fillerTaxPct,
-    servings_per_hour_90g: servingsPerHour90g,
-    race_fueling_90g_hr_cost_usd: raceFueling90gHrCostUsd,
-    race_fueling_90g_hr_cost_krw: raceFueling90gHrCostKrw,
+    active_ingredient_type: item.nutrition_label.active_ingredient_type,
+    benchmark_unit_g: core.benchmarkUnitG,
+    benchmark_units_per_pack: core.benchmarkUnitsPerPack,
+    ...core.prices,
+    true_cost_per_benchmark_unit_usd: core.trueCostUsd,
+    true_cost_per_benchmark_unit_krw: core.trueCostKrw,
+    cost_per_serving_usd: core.costPerServingUsd,
+    cost_per_serving_krw: core.costPerServingKrw,
+    cost_per_30_servings_usd: core.costPer30ServingsUsd,
+    cost_per_30_servings_krw: core.costPer30ServingsKrw,
+    purity_pct: core.purityPct,
+    filler_tax_pct: core.fillerTaxPct,
+    servings_per_hour_90g: core.servingsPerHour90g,
+    race_fueling_90g_hr_cost_usd: core.raceFueling90gHrCostUsd,
+    race_fueling_90g_hr_cost_krw: core.raceFueling90gHrCostKrw,
     derived_metric_count: coreDerivedMetrics.filter((v) => v !== null && v !== undefined).length,
-  };
-}
-
-/**
- * Compute deterministic safety tier badge for CycleGear SKUs.
- */
-function classifyCycleGearSafetyTier(item) {
-  if (item.safety_warning?.requires_hookless_warning === true) {
-    return {
-      code: "HOOKLESS_CRITICAL",
-      level: "high",
-      label_en: "Hookless Max Pressure Guard (≤ 5.0 bar / 72.5 psi)",
-      label_ko: "후크리스 림 최대 공기압 주의 (5.0 bar / 72.5 psi 이하)",
-    };
-  }
-  if (item.category === "drivetrain" || item.category === "power-meter") {
-    return {
-      code: "TORQUE_SPEC_REQUIRED",
-      level: "moderate",
-      label_en: "Calibrated Torque & Compatibility Check Required",
-      label_ko: "규정 토크 준수 및 구동계 호환성 확인 필수",
-    };
-  }
-  if (item.category === "smart-trainer") {
-    return {
-      code: "AXLE_FIT_CHECK",
-      level: "moderate",
-      label_en: "Thru-Axle Adapter & Frame Dropout Check",
-      label_ko: "스루액슬 어댑터 및 프레임 간섭 확인",
-    };
-  }
-  return {
-    code: "STANDARD_MOUNT",
-    level: "standard",
-    label_en: "Standard Mount & Tether Recommended",
-    label_ko: "표준 마운트 및 안전 스트랩 권장",
   };
 }
 
@@ -299,170 +112,67 @@ function classifyCycleGearSafetyTier(item) {
  * Deterministic derived metrics for CycleGear (Power Meters, GPS Computers, Smart Trainers, Tires, Drivetrains).
  */
 export function computeCycleGearDerived(item, fx = DEFAULT_FX_RATES) {
-  const specs = item.specs;
-  const compat = item.compatibility_graph;
-  const prices = extractBenchmarkPrices(item, fx);
-
-  const weightG = specs.weight_g;
-  const usdPer100g = prices.msrp_usd !== null ? round((prices.msrp_usd / weightG) * 100, 2) : null;
-  const krwPer100g = prices.msrp_krw !== null ? Math.round((prices.msrp_krw / weightG) * 100) : null;
-
-  // Deterministic compatibility breadth score (0–100)
-  const drivetrainCount = Array.isArray(compat?.drivetrain_compatible) ? compat.drivetrain_compatible.length : 0;
-  const headUnitCount = Array.isArray(compat?.head_unit_or_app_verified) ? compat.head_unit_or_app_verified.length : 0;
-  const connectivityCount = Array.isArray(specs?.connectivity) ? specs.connectivity.length : 0;
-  const mountStr = String(compat?.bb_or_mount_standard || "").toLowerCase();
-  const isUniversalMount =
-    mountStr.includes("universal") ||
-    mountStr.includes("9/16") ||
-    mountStr.includes("700c") ||
-    mountStr.includes("quarter-turn") ||
-    mountStr.includes("standard");
-
-  const drivetrainPts = Math.min(40, drivetrainCount * 10);
-  const headUnitPts = Math.min(35, headUnitCount * 7);
-  const connectivityPts = Math.min(15, connectivityCount * 5);
-  const mountBonus = isUniversalMount ? 10 : (compat?.incompatible_notes_en?.length ?? 2) <= 1 ? 5 : 0;
-  const compatibilityBreadthScore = Math.min(100, drivetrainPts + headUnitPts + connectivityPts + mountBonus);
-
-  const safetyTierBadge = classifyCycleGearSafetyTier(item);
-
-  const usdPerBatteryHour =
-    prices.msrp_usd !== null && typeof specs.battery_life_hours === "number" && specs.battery_life_hours > 0
-      ? round(prices.msrp_usd / specs.battery_life_hours, 2)
-      : null;
-
-  const usdPer100wResistance =
-    prices.msrp_usd !== null && typeof specs.max_trainer_watts === "number" && specs.max_trainer_watts > 0
-      ? round(prices.msrp_usd / (specs.max_trainer_watts / 100), 2)
-      : null;
-
+  const core = computeCycleGearDerivedCore(item, fx);
   const coreDerivedMetrics = [
-    usdPer100g,
-    krwPer100g,
-    compatibilityBreadthScore,
-    safetyTierBadge.code,
-    usdPerBatteryHour,
-    usdPer100wResistance,
+    core.usdPer100g,
+    core.krwPer100g,
+    core.compatBreadthScore,
+    core.safetyTierBadge.code,
+    core.usdPerBatteryHour,
+    core.usdPer100wResistance,
   ];
 
   return {
     vertical: "cyclegear",
     category: item.category,
-    ...prices,
-    weight_g: weightG,
-    usd_per_100g: usdPer100g,
-    krw_per_100g: krwPer100g,
-    compatibility_breadth_score: compatibilityBreadthScore,
-    compatibility_breakdown: {
-      drivetrain_pts: drivetrainPts,
-      head_unit_pts: headUnitPts,
-      connectivity_pts: connectivityPts,
-      mount_bonus: mountBonus,
-    },
-    safety_tier_badge: safetyTierBadge,
-    usd_per_battery_hour: usdPerBatteryHour,
-    usd_per_100w_resistance: usdPer100wResistance,
+    ...core.prices,
+    weight_g: core.weightG,
+    usd_per_100g: core.usdPer100g,
+    krw_per_100g: core.krwPer100g,
+    compatibility_breadth_score: core.compatBreadthScore,
+    compatibility_breakdown: core.compatBreakdown,
+    safety_tier_badge: core.safetyTierBadge,
+    usd_per_battery_hour: core.usdPerBatteryHour,
+    usd_per_100w_resistance: core.usdPer100wResistance,
     derived_metric_count: coreDerivedMetrics.filter((v) => v !== null && v !== undefined).length,
   };
 }
-
-export const HOMETECH_ELEC_RATES = {
-  usd_per_kwh: 0.17,
-  krw_per_kwh: 214, // KEPCO tier 2 baseline 214 KRW/kWh
-  eur_de_per_kwh: 0.38, // Germany €0.38/kWh
-};
 
 /**
  * Deterministic derived TCO & energy metrics for HomeTech (MiniPC, NAS, UPS, Robot Vacuum).
  */
 export function computeHomeTechDerived(item, fx = DEFAULT_FX_RATES) {
-  const specs = item.specs;
-  const tco = item.tco_profile || {};
-  const prices = extractBenchmarkPrices(item, fx);
-
-  const h = specs.default_daily_hours_active;
-  const rawWeightedAvgW = (specs.typical_load_w * h + specs.idle_power_w * (24 - h)) / 24;
-  const rawAnnualKwh = rawWeightedAvgW * 8.76;
-
-  const weightedAvgW = round(rawWeightedAvgW, 2);
-  const annualKwh = round(rawAnnualKwh, 2);
-  const annualElecUsd = round(rawAnnualKwh * HOMETECH_ELEC_RATES.usd_per_kwh, 2);
-  const annualElecKrw = Math.round(rawAnnualKwh * HOMETECH_ELEC_RATES.krw_per_kwh);
-  const annualElecEurDe = round(rawAnnualKwh * HOMETECH_ELEC_RATES.eur_de_per_kwh, 2);
-
-  const consumablesUsd = typeof specs.annual_consumables_usd === "number" ? specs.annual_consumables_usd : 0;
-  const consumablesKrw = typeof specs.annual_consumables_krw === "number" ? specs.annual_consumables_krw : 0;
-
-  const annualOperatingUsd = round(annualElecUsd + consumablesUsd, 2);
-  const annualOperatingKrw = Math.round(annualElecKrw + consumablesKrw);
-
-  const tco3yrUsd =
-    prices.msrp_usd !== null
-      ? round(prices.msrp_usd + 3 * (annualElecUsd + consumablesUsd), 2)
-      : null;
-  const tco3yrKrw =
-    prices.msrp_krw !== null
-      ? Math.round(prices.msrp_krw + 3 * (annualElecKrw + consumablesKrw))
-      : null;
-
-  const lifespanYears =
-    typeof tco.expected_lifespan_years === "number" && tco.expected_lifespan_years > 0
-      ? tco.expected_lifespan_years
-      : null;
-  const tcoLifespanUsd =
-    prices.msrp_usd !== null && lifespanYears !== null
-      ? round(prices.msrp_usd + lifespanYears * (annualElecUsd + consumablesUsd), 2)
-      : null;
-  const tcoLifespanKrw =
-    prices.msrp_krw !== null && lifespanYears !== null
-      ? Math.round(prices.msrp_krw + lifespanYears * (annualElecKrw + consumablesKrw))
-      : null;
-
-  const dims = specs.dimensions_mm;
-  const volumeCm3 =
-    dims && dims.l > 0 && dims.w > 0 && dims.h > 0
-      ? round((dims.l * dims.w * dims.h) / 1000, 1)
-      : null;
-
-  const upsPowerFactor =
-    typeof specs.ups_va_rating === "number" &&
-    specs.ups_va_rating > 0 &&
-    typeof specs.ups_watt_rating === "number" &&
-    specs.ups_watt_rating > 0
-      ? round(specs.ups_watt_rating / specs.ups_va_rating, 2)
-      : null;
-
+  const core = computeHomeTechDerivedCore(item, fx);
   const coreDerivedMetrics = [
-    weightedAvgW,
-    annualKwh,
-    annualElecUsd,
-    annualElecKrw,
-    annualElecEurDe,
-    tco3yrUsd,
-    tco3yrKrw,
+    core.weightedAvgW,
+    core.annualKwh,
+    core.annualElecUsd,
+    core.annualElecKrw,
+    core.annualElecEurDe,
+    core.tco3yrUsd,
+    core.tco3yrKrw,
   ];
 
   return {
     vertical: "hometech",
     category: item.category,
-    ...prices,
-    weighted_avg_w: weightedAvgW,
-    annual_kwh: annualKwh,
-    annual_elec_usd: annualElecUsd,
-    annual_elec_krw: annualElecKrw,
-    annual_elec_eur_de: annualElecEurDe,
-    annual_consumables_usd: round(consumablesUsd, 2),
-    annual_consumables_krw: Math.round(consumablesKrw),
-    annual_operating_usd: annualOperatingUsd,
-    annual_operating_krw: annualOperatingKrw,
-    tco_3yr_usd: tco3yrUsd,
-    tco_3yr_krw: tco3yrKrw,
-    tco_lifespan_usd: tcoLifespanUsd,
-    tco_lifespan_krw: tcoLifespanKrw,
-    expected_lifespan_years: lifespanYears,
-    volume_cm3: volumeCm3,
-    ups_power_factor: upsPowerFactor,
+    ...core.prices,
+    weighted_avg_w: core.weightedAvgW,
+    annual_kwh: core.annualKwh,
+    annual_elec_usd: core.annualElecUsd,
+    annual_elec_krw: core.annualElecKrw,
+    annual_elec_eur_de: core.annualElecEurDe,
+    annual_consumables_usd: core.consumablesUsd,
+    annual_consumables_krw: core.consumablesKrw,
+    annual_operating_usd: core.annualOperatingUsd,
+    annual_operating_krw: core.annualOperatingKrw,
+    tco_3yr_usd: core.tco3yrUsd,
+    tco_3yr_krw: core.tco3yrKrw,
+    tco_lifespan_usd: core.tcoLifespanUsd,
+    tco_lifespan_krw: core.tcoLifespanKrw,
+    expected_lifespan_years: core.lifespanYears,
+    volume_cm3: core.volumeCm3,
+    ups_power_factor: core.upsPowerFactor,
     derived_metric_count: coreDerivedMetrics.filter((v) => v !== null && v !== undefined).length,
   };
 }
@@ -716,9 +426,7 @@ export function computeVsDiffTable(itemA, itemB, fx = DEFAULT_FX_RATES) {
       })
     );
   } else if (itemA.vertical === "puregram") {
-    const sameBenchmarkUnit =
-      itemA.derived_math.benchmark_unit_g === itemB.derived_math.benchmark_unit_g &&
-      itemA.nutrition_label.active_ingredient_type === itemB.nutrition_label.active_ingredient_type;
+    const sameBenchmarkUnit = isSamePureGramBenchmarkUnit(itemA, itemB);
 
     rows.push(
       buildDiffRow({

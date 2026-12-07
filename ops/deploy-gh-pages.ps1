@@ -113,7 +113,7 @@ try {
     if (-not $SkipBuild) {
         $env:PUBLIC_SITE_URL = $LiveUrl
         $env:PUBLIC_BASE_PATH = $BasePath
-        Write-Host "[1/5] Running Stage 2 validation + pipeline/web tests + Astro 5 build + Stage 6 QA..." -ForegroundColor Yellow
+        Write-Host "[1/5] Running full 9-gate build:all (validate, audit:ig, pipeline/web/telemetry tests, astro check, web:build, qa:stage6)..." -ForegroundColor Yellow
         Invoke-NativeChecked -Command { npm run build:all } -ErrorMessage "npm run build:all failed"
     } else {
         $robotsPath = Join-Path $DistDir "robots.txt"

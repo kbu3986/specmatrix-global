@@ -410,6 +410,8 @@ const payload = {
 </section>
 
 <script>
+  import { evaluateDirectImportBreakEven } from "../../lib/calculators/puregram-import";
+
   (() => {
     const dataEl = document.getElementById("pg-calc-data");
     if (!dataEl) return;
@@ -504,70 +506,81 @@ const payload = {
       const rawShip = Number(usShipInput ? usShipInput.value : 0);
       const rawKr = Number(krPriceInput ? krPriceInput.value : cfg.krMsrp);
 
-      const usUsd = Number.isFinite(rawUs) && rawUs > 0 ? rawUs : 0;
-      const shipUsd = Number.isFinite(rawShip) && rawShip >= 0 ? rawShip : 0;
-      const krKrw = Number.isFinite(rawKr) && rawKr > 0 ? rawKr : 0;
+      const res = evaluateDirectImportBreakEven({
+        usUsd: rawUs,
+        shipUsd: rawShip,
+        krKrw: rawKr,
+        fxRate: cfg.krwPerUsd,
+        totalPureActiveG: Number(cfg.totalPureActiveG || 0),
+        benchmarkUnitG: Number(cfg.benchmarkUnitG || 1),
+        totalServings: Number(cfg.totalServings || 1),
+      });
 
-      const fxRate = Number.isFinite(cfg.krwPerUsd) && cfg.krwPerUsd > 0 ? cfg.krwPerUsd : 1400;
-      const totalUsUsd = usUsd + shipUsd;
-      const usLandedKrw = totalUsUsd * fxRate;
-
-      const totalActive = Number(cfg.totalPureActiveG || 0);
-      const benchUnit = Number(cfg.benchmarkUnitG || 1);
-      const benchUnits =
-        totalActive > 0 && benchUnit > 0 ? totalActive / benchUnit : Math.max(Number(cfg.totalServings || 1), 1);
-
-      const usBenchKrw = usLandedKrw / benchUnits;
-      const krBenchKrw = krKrw / benchUnits;
-      const diffKrw = krKrw - usLandedKrw; // > 0 means US direct import is cheaper
-      const diffPct = usLandedKrw > 0 ? (diffKrw / usLandedKrw) * 100 : 0;
-      const benchDeltaKrw = Math.abs(krBenchKrw - usBenchKrw);
-
-      if (impUsKrwEl) impUsKrwEl.textContent = fmtKrw(usLandedKrw);
+      if (impUsKrwEl) impUsKrwEl.textContent = res.usLandedKrw > 0 ? fmtKrw(res.usLandedKrw) : "—";
       if (impUsBenchEl) {
-        impUsBenchEl.textContent = `$${totalUsUsd.toFixed(2)} · ${fmtKrw(usBenchKrw)} / ${cfg.benchmarkLabel}`;
+        impUsBenchEl.textContent =
+          res.usLandedKrw > 0
+            ? `$${res.totalUsUsd.toFixed(2)} · ${fmtKrw(res.usBenchKrw)} / ${cfg.benchmarkLabel}`
+            : isKo
+              ? "유효한 미국 가격(>$0) 입력 필요"
+              : "Enter a valid US price (>$0)";
       }
-      if (impKrKrwEl) impKrKrwEl.textContent = fmtKrw(krKrw);
+      if (impKrKrwEl) impKrKrwEl.textContent = res.krKrw > 0 ? fmtKrw(res.krKrw) : "—";
       if (impKrBenchEl) {
-        impKrBenchEl.textContent = `${fmtKrw(krBenchKrw)} / ${cfg.benchmarkLabel}`;
+        impKrBenchEl.textContent =
+          res.krKrw > 0
+            ? `${fmtKrw(res.krBenchKrw)} / ${cfg.benchmarkLabel}`
+            : isKo
+              ? "유효한 국내가(>0원) 입력 필요"
+              : "Enter a valid KR price (>₩0)";
       }
 
       if (impPctEl && impBenchDeltaEl && impSummaryEl && impVerdictCard) {
-        if (diffKrw > 500) {
+        if (res.verdict === "invalid_input") {
+          impVerdictCard.className = "rounded-lg border border-white/10 bg-[#111111] p-3.5";
+          impPctEl.className = "kpi-value mt-1 font-mono text-xl font-bold text-neutral-300";
+          impPctEl.textContent = isKo ? "가격 입력 필요" : "Enter Valid Prices";
+          impBenchDeltaEl.className = "mt-0.5 text-[11px] font-medium text-neutral-400";
+          impBenchDeltaEl.textContent = isKo
+            ? "미국 직구가·국내 구매가 모두 > 0 필요"
+            : "Both US landed & KR prices must be > 0";
+          impSummaryEl.textContent = isKo
+            ? "미국 직구 판매가($)와 국내 구매가(원)에 0보다 큰 금액을 입력하면 정확한 절감률을 계산합니다."
+            : "Enter positive US landed and Korea domestic prices to compute an accurate savings percentage.";
+        } else if (res.verdict === "import_cheaper") {
           impVerdictCard.className = "rounded-lg border border-sky-700/50 bg-[#0f1f30] p-3.5";
           impPctEl.className = "kpi-value mt-1 font-mono text-xl font-bold text-sky-200";
           impPctEl.textContent = isKo
-            ? `직구 -${Math.abs(diffPct).toFixed(1)}% 저렴`
-            : `Import Saves ${Math.abs(diffPct).toFixed(1)}%`;
+            ? `직구 -${res.importSavingsPct.toFixed(1)}% 저렴`
+            : `Import Saves ${res.importSavingsPct.toFixed(1)}%`;
           impBenchDeltaEl.className = "mt-0.5 text-[11px] font-medium text-sky-200/80";
           impBenchDeltaEl.textContent = isKo
-            ? `기준단위당 ${fmtKrw(benchDeltaKrw)} 절감`
-            : `Saves ${fmtKrw(benchDeltaKrw)} / ${cfg.benchmarkLabel}`;
+            ? `기준단위당 ${fmtKrw(res.benchDeltaKrw)} 절감`
+            : `Saves ${fmtKrw(res.benchDeltaKrw)} / ${cfg.benchmarkLabel}`;
           impSummaryEl.textContent = isKo
-            ? `미국 직구 총액(${fmtKrw(usLandedKrw)})이 국내가 대비 ${fmtKrw(diffKrw)} (약 +${diffPct.toFixed(1)}% 국내 프리미엄) 저렴합니다. 단, 통관 $150(미국발 $200 목록통관) 한도 및 배송 기간을 함께 고려하세요.`
-            : `US direct import (${fmtKrw(usLandedKrw)}) undercuts KR domestic pricing by ${fmtKrw(diffKrw)} (+${diffPct.toFixed(1)}% domestic premium), saving ${fmtKrw(benchDeltaKrw)} per benchmark unit.`;
-        } else if (diffKrw < -500) {
-          const krSavePct = usLandedKrw > 0 ? (Math.abs(diffKrw) / usLandedKrw) * 100 : 0;
+            ? `미국 직구 총액(${fmtKrw(res.usLandedKrw)})이 국내가(${fmtKrw(res.krKrw)}) 대비 ${fmtKrw(res.diffKrw)} (약 ${res.importSavingsPct.toFixed(1)}%) 저렴합니다. 단, 통관 $150(미국발 $200 목록통관) 한도 및 배송 기간을 함께 고려하세요.`
+            : `US direct import (${fmtKrw(res.usLandedKrw)}) undercuts KR domestic pricing (${fmtKrw(res.krKrw)}) by ${fmtKrw(res.diffKrw)} (${res.importSavingsPct.toFixed(1)}% savings), saving ${fmtKrw(res.benchDeltaKrw)} per benchmark unit.`;
+        } else if (res.verdict === "domestic_cheaper") {
           impVerdictCard.className = "rounded-lg border border-emerald-700/50 bg-[#0d261a] p-3.5";
           impPctEl.className = "kpi-value mt-1 font-mono text-xl font-bold text-[#dafa9c]";
           impPctEl.textContent = isKo
-            ? `국내 구매 -${krSavePct.toFixed(1)}% 유리`
-            : `KR Domestic Saves ${krSavePct.toFixed(1)}%`;
+            ? `국내 구매 -${res.krSavingsPct.toFixed(1)}% 유리`
+            : `KR Domestic Saves ${res.krSavingsPct.toFixed(1)}%`;
           impBenchDeltaEl.className = "mt-0.5 text-[11px] font-medium text-emerald-200";
           impBenchDeltaEl.textContent = isKo
-            ? `기준단위당 ${fmtKrw(benchDeltaKrw)} 절감`
-            : `Saves ${fmtKrw(benchDeltaKrw)} / ${cfg.benchmarkLabel}`;
+            ? `기준단위당 ${fmtKrw(res.benchDeltaKrw)} 절감`
+            : `Saves ${fmtKrw(res.benchDeltaKrw)} / ${cfg.benchmarkLabel}`;
           impSummaryEl.textContent = isKo
-            ? `국내 구매(${fmtKrw(krKrw)})가 미국 직구 환산가(${fmtKrw(usLandedKrw)})보다 ${fmtKrw(Math.abs(diffKrw))} 저렴하며 즉시 배송까지 유리합니다.`
-            : `KR domestic purchase (${fmtKrw(krKrw)}) beats US landed import (${fmtKrw(usLandedKrw)}) by ${fmtKrw(Math.abs(diffKrw))}, saving ${fmtKrw(benchDeltaKrw)} per benchmark unit.`;
+            ? `국내 구매(${fmtKrw(res.krKrw)})가 미국 직구 환산가(${fmtKrw(res.usLandedKrw)})보다 ${fmtKrw(Math.abs(res.diffKrw))} (${res.krSavingsPct.toFixed(1)}%) 저렴하며 즉시 배송까지 유리합니다.`
+            : `KR domestic purchase (${fmtKrw(res.krKrw)}) beats US landed import (${fmtKrw(res.usLandedKrw)}) by ${fmtKrw(Math.abs(res.diffKrw))} (${res.krSavingsPct.toFixed(1)}%), saving ${fmtKrw(res.benchDeltaKrw)} per benchmark unit.`;
         } else {
           impVerdictCard.className = "rounded-lg border border-white/10 bg-[#111111] p-3.5";
           impPctEl.className = "kpi-value mt-1 font-mono text-xl font-bold text-white";
           impPctEl.textContent = isKo ? "손익분기 (±0%)" : "Break-Even (±0%)";
           impBenchDeltaEl.className = "mt-0.5 text-[11px] font-medium text-neutral-400";
           impBenchDeltaEl.textContent = isKo
-            ? `차이 ${fmtKrw(Math.abs(diffKrw))} 이내`
-            : `Within ${fmtKrw(Math.abs(diffKrw))}`;
+            ? `차이 ${fmtKrw(Math.abs(res.diffKrw))} 이내`
+            : `Within ${fmtKrw(Math.abs(res.diffKrw))}`;
           impSummaryEl.textContent = isKo
             ? `국내 구매가와 해외 직구 원화 환산가가 거의 동일합니다. 배송 기간과 교환 편의를 고려하면 국내 구매가 유리합니다.`
             : `Domestic KR and US landed cost are practically equal — domestic purchase wins on shipping speed.`;

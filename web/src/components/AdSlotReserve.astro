@@ -1,6 +1,6 @@
 ---
 import { getMonetizationConfig } from "../lib/data";
-import { sanitizeCoupangIframeUrl } from "../lib/monetization";
+import { resolveCoupangBannerSubId, sanitizeCoupangIframeUrl } from "../lib/monetization";
 
 interface Props {
   slotId: string;
@@ -11,8 +11,13 @@ interface Props {
 const { slotId, variant = "banner", locale } = Astro.props;
 const cfg = getMonetizationConfig();
 const unitId = (cfg.adsenseSlots?.[slotId] || "").trim();
+const coupangSubId = resolveCoupangBannerSubId(
+  slotId,
+  cfg.coupang?.verticalSubIds,
+  cfg.coupang?.defaultSubId
+);
 const coupangIframe =
-  locale === "ko" ? sanitizeCoupangIframeUrl(cfg.coupang?.iframeUrl) : "";
+  locale === "ko" ? sanitizeCoupangIframeUrl(cfg.coupang?.iframeUrl, coupangSubId) : "";
 ---
 
 {unitId && cfg.adsenseId && (

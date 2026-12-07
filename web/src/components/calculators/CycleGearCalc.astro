@@ -1,6 +1,10 @@
 ---
 import type { ActiveLocale, CycleGearItem } from "../../lib/types";
 import { safeJsonLd, withBase } from "../../lib/i18n";
+import {
+  DEFAULT_INTERNAL_RIM_MM,
+  computeTirePressure,
+} from "../../lib/calculators/tire-pressure";
 
 interface Props {
   item: CycleGearItem;
@@ -17,6 +21,13 @@ const rawTireW = item.specs.tire_width_mm ?? 28;
 const defaultTireWidth = validWidths.reduce((best, w) =>
   Math.abs(w - rawTireW) < Math.abs(best - rawTireW) ? w : best
 );
+const ssrInitPressure = computeTirePressure({
+  systemKg: 70 + 8.5,
+  tireWidthMm: defaultTireWidth,
+  internalRimMm: DEFAULT_INTERNAL_RIM_MM,
+  rimType: "hooked",
+  surface: "smooth",
+});
 
 const payload = {
   locale,
@@ -250,7 +261,7 @@ const payload = {
           <p class="mt-0.5 text-amber-200/85">
             {isKo
               ? "체중·타이어 폭·노면별 앞/뒤 권장 공기압과 ISO/ETRTO 5.0 bar 안전 제한은 전용 타이어 공기압 가드 스튜디오에서 계산하세요."
-              : "Use the dedicated Road Tire Pressure & Hookless 5.0 bar Guard Studio for 48/52 load-split inflation math."}
+              : "Use the dedicated Road Tire Pressure & Hookless 5.0 bar Guard Studio for 42/58 load-split inflation math."}
           </p>
         </div>
         <a
@@ -272,8 +283,8 @@ const payload = {
           </span>
           <h3 class="mt-0.5 text-sm font-bold text-white">
             {isKo
-              ? "로드 타이어 최적 공기압 계산기 (ETRTO · 48/52 하중 배분 · 후크리스 5.0 bar 하드 가드)"
-              : "Road Tire Optimal Pressure Calculator (48/52 Load Physics + Hookless 5.0 bar Guard)"}
+              ? "로드 타이어 최적 공기압 계산기 (ETRTO · 42/58 하중 배분 · 후크리스 5.0 bar 하드 가드)"
+              : "Road Tire Optimal Pressure Calculator (42/58 Load Physics + Hookless 5.0 bar Guard)"}
           </h3>
         </div>
         <span id="cg-tp-rim-badge" class="badge-info font-mono">
@@ -389,7 +400,7 @@ const payload = {
         <div class="rounded-lg border border-sky-700/50 bg-[#0f1f30] p-4">
           <div class="flex items-center justify-between">
             <span class="font-mono text-[11px] font-semibold uppercase text-sky-200">
-              {isKo ? "권장 앞 타이어 공기압 (48% 하중)" : "Recommended Front Pressure (48% Load)"}
+              {isKo ? "권장 앞 타이어 공기압 (42% 하중)" : "Recommended Front Pressure (42% Load)"}
             </span>
             <span id="cg-front-clamp-tag" class="hidden badge-fail font-mono text-[10px]">
               CLAMPED 5.0 bar
@@ -397,10 +408,10 @@ const payload = {
           </div>
           <div class="mt-1.5 flex items-baseline gap-2.5">
             <span id="cg-front-bar" class="kpi-value font-mono text-2xl font-bold text-[#dafa9c]">
-              4.95 bar
+              {ssrInitPressure.safeFrontBar.toFixed(2)} bar
             </span>
             <span id="cg-front-psi" class="kpi-value font-mono text-base font-semibold text-white">
-              71.8 psi
+              {ssrInitPressure.safeFrontPsi.toFixed(1)} psi
             </span>
           </div>
           <div id="cg-front-sub" class="mt-1 text-[11px] text-sky-200/80">
@@ -411,7 +422,7 @@ const payload = {
         <div class="rounded-lg border border-emerald-700/50 bg-[#0d261a] p-4">
           <div class="flex items-center justify-between">
             <span class="font-mono text-[11px] font-semibold uppercase text-emerald-200">
-              {isKo ? "권장 뒤 타이어 공기압 (52% 하중)" : "Recommended Rear Pressure (52% Load)"}
+              {isKo ? "권장 뒤 타이어 공기압 (58% 하중)" : "Recommended Rear Pressure (58% Load)"}
             </span>
             <span id="cg-rear-clamp-tag" class="hidden badge-fail font-mono text-[10px]">
               CLAMPED 5.0 bar
@@ -419,10 +430,10 @@ const payload = {
           </div>
           <div class="mt-1.5 flex items-baseline gap-2.5">
             <span id="cg-rear-bar" class="kpi-value font-mono text-2xl font-bold text-[#dafa9c]">
-              5.25 bar
+              {ssrInitPressure.safeRearBar.toFixed(2)} bar
             </span>
             <span id="cg-rear-psi" class="kpi-value font-mono text-base font-semibold text-white">
-              76.1 psi
+              {ssrInitPressure.safeRearPsi.toFixed(1)} psi
             </span>
           </div>
           <div id="cg-rear-sub" class="mt-1 text-[11px] text-emerald-200/80">
@@ -459,6 +470,13 @@ const payload = {
 </section>
 
 <script>
+  import {
+    BAR_TO_PSI,
+    DEFAULT_INTERNAL_RIM_MM,
+    computeTirePressure,
+    isOverHooklessLimit,
+  } from "../../lib/calculators/tire-pressure";
+
   (() => {
     const dataEl = document.getElementById("cg-calc-data");
     if (!dataEl) return;
@@ -545,8 +563,6 @@ const payload = {
       const riderKg = Math.max(45, Math.min(120, Number(riderSlider ? riderSlider.value : 70)));
       const bikeKg = Math.max(6, Math.min(15, Number(bikeSlider ? bikeSlider.value : 8.5)));
       const totalKg = riderKg + bikeKg;
-      const frontLoadKg = totalKg * 0.48;
-      const rearLoadKg = totalKg * 0.52;
 
       if (riderValEl) riderValEl.textContent = `${riderKg} kg`;
       if (bikeValEl) bikeValEl.textContent = `${bikeKg.toFixed(1)} kg`;
@@ -563,58 +579,39 @@ const payload = {
         }
       }
 
-      const surfMult: Record<string, number> = {
-        smooth: 1.0,
-        worn: 0.93,
-        wet: 0.88,
-        cobble: 0.82,
-      };
-      const sm = surfMult[surface] ?? 1.0;
-      const widthScale = Math.pow(28 / Math.max(tireWidthMm, 23), 1.72);
+      const res = computeTirePressure({
+        systemKg: totalKg,
+        tireWidthMm,
+        internalRimMm: DEFAULT_INTERNAL_RIM_MM,
+        rimType: rimType === "hookless" ? "hookless" : "hooked",
+        surface,
+      });
 
-      // Deterministic ETRTO / Silca-inspired load-volume physics model (bar)
-      const calcWheelBar = (wheelKg: number) => {
-        const loadFactor = 0.25 + 0.75 * (wheelKg / 40.82);
-        return Math.max(2.4, Math.min(8.2, 5.25 * loadFactor * widthScale * sm));
-      };
-
-      const rawFrontBar = calcWheelBar(frontLoadKg);
-      const rawRearBar = calcWheelBar(rearLoadKg);
-
-      const isHookless = rimType === "hookless";
-      const frontClamped = isHookless && rawFrontBar > 5.0;
-      const rearClamped = isHookless && rawRearBar > 5.0;
-
-      const finalFrontBar = frontClamped ? 5.0 : rawFrontBar;
-      const finalRearBar = rearClamped ? 5.0 : rawRearBar;
-      const finalFrontPsi = frontClamped ? 72.5 : finalFrontBar * 14.5038;
-      const finalRearPsi = rearClamped ? 72.5 : finalRearBar * 14.5038;
-
-      if (frontBarEl) frontBarEl.textContent = `${finalFrontBar.toFixed(2)} bar`;
-      if (frontPsiEl) frontPsiEl.textContent = `${finalFrontPsi.toFixed(1)} psi`;
+      if (frontBarEl) frontBarEl.textContent = `${res.safeFrontBar.toFixed(2)} bar`;
+      if (frontPsiEl) frontPsiEl.textContent = `${res.safeFrontPsi.toFixed(1)} psi`;
       if (frontSubEl) {
         frontSubEl.textContent = isKo
-          ? `앞바퀴 분담 ${frontLoadKg.toFixed(1)} kg · ${tireWidthMm}mm 타이어`
-          : `Front load ${frontLoadKg.toFixed(1)} kg · ${tireWidthMm}mm casing`;
+          ? `앞바퀴 42% (${res.frontLoadKg.toFixed(1)} kg) · 실측폭 ${res.measuredWidthMm.toFixed(1)}mm (21mm 림 기준)`
+          : `Front 42% (${res.frontLoadKg.toFixed(1)} kg) · Measured ${res.measuredWidthMm.toFixed(1)}mm (21mm rim)`;
       }
-      if (frontClampTag) frontClampTag.classList.toggle("hidden", !frontClamped);
+      if (frontClampTag) frontClampTag.classList.toggle("hidden", !res.frontClamped);
 
-      if (rearBarEl) rearBarEl.textContent = `${finalRearBar.toFixed(2)} bar`;
-      if (rearPsiEl) rearPsiEl.textContent = `${finalRearPsi.toFixed(1)} psi`;
+      if (rearBarEl) rearBarEl.textContent = `${res.safeRearBar.toFixed(2)} bar`;
+      if (rearPsiEl) rearPsiEl.textContent = `${res.safeRearPsi.toFixed(1)} psi`;
       if (rearSubEl) {
         rearSubEl.textContent = isKo
-          ? `뒷바퀴 분담 ${rearLoadKg.toFixed(1)} kg · ${tireWidthMm}mm 타이어`
-          : `Rear load ${rearLoadKg.toFixed(1)} kg · ${tireWidthMm}mm casing`;
+          ? `뒷바퀴 58% (${res.rearLoadKg.toFixed(1)} kg) · 실측폭 ${res.measuredWidthMm.toFixed(1)}mm (21mm 림 기준)`
+          : `Rear 58% (${res.rearLoadKg.toFixed(1)} kg) · Measured ${res.measuredWidthMm.toFixed(1)}mm (21mm rim)`;
       }
-      if (rearClampTag) rearClampTag.classList.toggle("hidden", !rearClamped);
+      if (rearClampTag) rearClampTag.classList.toggle("hidden", !res.rearClamped);
 
       if (hooklessAlertEl && hooklessMsgEl) {
-        if (frontClamped || rearClamped) {
+        if (res.frontClamped || res.rearClamped) {
           hooklessAlertEl.classList.remove("hidden");
           const recWidth = tireWidthMm < 30 ? "30–32 mm" : tireWidthMm < 32 ? "32 mm" : "35 mm";
           hooklessMsgEl.textContent = isKo
-            ? `시스템 총중량 ${totalKg.toFixed(1)} kg + ${tireWidthMm}mm 타이어 기준 물리 최적 공기압은 앞 ${rawFrontBar.toFixed(2)} bar / 뒤 ${rawRearBar.toFixed(2)} bar이나, 후크리스(TSS) ISO/ETRTO 절대 안전 상한 5.0 bar (72.5 psi)에 따라 강제 제한되었습니다. 안전한 주행과 구름저항 최적화를 위해 ${recWidth} 광폭 타이어로 업사이즈하거나 훅드(Hooked) 림 사용을 강력히 권장합니다.`
-            : `At ${totalKg.toFixed(1)} kg system weight on ${tireWidthMm}mm tires, uncapped optimal physics calls for ${rawFrontBar.toFixed(2)} bar F / ${rawRearBar.toFixed(2)} bar R, which exceeds the ISO/ETRTO 5.0 bar (72.5 psi) hookless blow-off limit. Pressure has been hard-clamped to 5.0 bar — move up to ${recWidth} tires or switch to a hooked rim.`;
+            ? `시스템 총중량 ${totalKg.toFixed(1)} kg + ${tireWidthMm}mm 타이어 기준 물리 최적 공기압은 앞 ${res.rawFrontBar.toFixed(2)} bar / 뒤 ${res.rawRearBar.toFixed(2)} bar이나, 후크리스(TSS) ISO/ETRTO 절대 안전 상한 5.0 bar (72.5 psi)에 따라 강제 제한되었습니다. 안전한 주행과 구름저항 최적화를 위해 ${recWidth} 광폭 타이어로 업사이즈하거나 훅드(Hooked) 림 사용을 강력히 권장합니다.`
+            : `At ${totalKg.toFixed(1)} kg system weight on ${tireWidthMm}mm tires, uncapped optimal physics calls for ${res.rawFrontBar.toFixed(2)} bar F / ${res.rawRearBar.toFixed(2)} bar R, which exceeds the ISO/ETRTO 5.0 bar (72.5 psi) hookless blow-off limit. Pressure has been hard-clamped to 5.0 bar — move up to ${recWidth} tires or switch to a hooked rim.`;
         } else {
           hooklessAlertEl.classList.add("hidden");
         }
@@ -643,7 +640,7 @@ const payload = {
       // Check 1: Rim & Pressure Guard (Road Tires ONLY)
       if (isRoadTire) {
         const barVal = Number(pressureSlider ? pressureSlider.value : 4.8);
-        const psiVal = barVal * 14.5038;
+        const psiVal = barVal * BAR_TO_PSI;
         if (pressureDisplay) {
           pressureDisplay.textContent =
             pressureUnit === "bar"
@@ -660,7 +657,7 @@ const payload = {
                 ? "이 모델은 후크리스(TSS) 림 호환이 승인되지 않았습니다. 훅드 림 전용입니다."
                 : "NOT approved for Hookless (TSS) rims. Use on hooked rims only.",
             });
-          } else if (barVal > 5.0 || psiVal > 72.5) {
+          } else if (isOverHooklessLimit(barVal)) {
             checks.push({
               status: "fail",
               title: isKo ? "후크리스 5.0 bar (72.5 psi) 초과 위험" : "OVER 5.0 bar / 72.5 psi Hookless Limit",

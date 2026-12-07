@@ -697,12 +697,15 @@ const jsonLd = [
         </div>
       </div>
 
-      <!-- Side-by-Side TCO Breakdown Cards -->
-      <div id="hts-tco-cards" class="mt-5 grid gap-4 md:grid-cols-2"></div>
-
-      <p class="mt-4 border-t border-white/10 pt-3 text-[11px] leading-relaxed text-neutral-400">
+      <p
+        data-affiliate-disclosure="adjacent"
+        class="mt-5 rounded-lg border border-white/10 bg-[#111111] px-3.5 py-2.5 text-[11px] leading-relaxed text-neutral-300"
+      >
         {cfg.compliance.disclosures[locale]}
       </p>
+
+      <!-- Side-by-Side TCO Breakdown Cards -->
+      <div id="hts-tco-cards" class="mt-3 grid gap-4 md:grid-cols-2"></div>
     </div>
   </section>
 
@@ -864,12 +867,14 @@ const jsonLd = [
             ? "검증된 UPS별 정전 Safe Mode 예상 런타임 & 120V/220V 안전 판정"
             : "Verified UPS Outage Safe Mode Runtime & 120V/220V Safety Audit"}
         </h3>
+        <p
+          data-affiliate-disclosure="adjacent"
+          class="mt-2.5 rounded-lg border border-white/10 bg-[#111111] px-3.5 py-2.5 text-[11px] leading-relaxed text-neutral-300"
+        >
+          {cfg.compliance.disclosures[locale]}
+        </p>
         <div id="hts-ups-results" class="mt-3 grid gap-4 md:grid-cols-2"></div>
       </div>
-
-      <p class="mt-4 border-t border-white/10 pt-3 text-[11px] leading-relaxed text-neutral-400">
-        {cfg.compliance.disclosures[locale]}
-      </p>
     </div>
   </section>
 
@@ -883,6 +888,12 @@ const jsonLd = [
 
 <script>
   import { copyToClipboard } from "../../../lib/clipboard";
+  import {
+    computeDeviceTco,
+    evaluateBreakEvenPayback,
+    evaluateUpsCompatibility,
+    recommendUpsSizing,
+  } from "../../../lib/calculators/tco-ups";
 
   (() => {
     const dataEl = document.getElementById("hts-data");
@@ -1118,25 +1129,16 @@ const jsonLd = [
     }
 
     function computeTcoModel(sku: StudioSku, rate: number, hours: number, years: number, curr: "USD" | "KRW" | "EUR" | "JPY") {
-      const avgW = (sku.typicalW * hours + sku.idleW * (24 - hours)) / 24;
-      const annualKwh = avgW * 8.76;
-      const annualElec = curr === "KRW" || curr === "JPY" ? Math.round(annualKwh * rate) : +(annualKwh * rate).toFixed(2);
-      const annualCons = convertAnnualCons(sku, curr);
-      const hw = convertHardware(sku, curr);
-      const totalElec = annualElec * years;
-      const totalCons = annualCons * years;
-      const totalTco = hw + totalElec + totalCons;
-      return {
-        avgW,
-        annualKwh,
-        annualElec,
-        annualCons,
-        annualOp: annualElec + annualCons,
-        hw,
-        totalElec,
-        totalCons,
-        totalTco,
-      };
+      return computeDeviceTco({
+        idleW: sku.idleW,
+        typicalW: sku.typicalW,
+        dailyHoursActive: hours,
+        years,
+        ratePerKwh: rate,
+        hardwarePrice: convertHardware(sku, curr),
+        annualConsumables: convertAnnualCons(sku, curr),
+        currency: curr,
+      });
     }
 
     type TcoMetrics = ReturnType<typeof computeTcoModel>;
@@ -1246,31 +1248,23 @@ const jsonLd = [
       };
       const f1 = (n: number): string => (Number.isFinite(n) ? n.toFixed(1) : "0.0");
 
-      const epsMoney = curr === "KRW" || curr === "JPY" ? 100 : 0.5;
-      const epsOp = curr === "KRW" || curr === "JPY" ? 10 : 0.05;
-      const hwDiff = hwA - hwB;
-      const opDiff = opA - opB;
-      const linesIdentical = Math.abs(hwDiff) < epsMoney && Math.abs(opDiff) < epsOp;
-
-      let crossYear: number | null = null;
-      let crossMonths: number | null = null;
-      let crossCost: number | null = null;
-
-      if (Math.abs(hwDiff) >= epsMoney && Math.abs(opDiff) > 1e-6) {
-        const t = (hwB - hwA) / opDiff;
-        if (Number.isFinite(t) && t > 0.01) {
-          crossYear = t;
-          crossMonths = t * 12;
-          crossCost = hwA + opA * t;
-        }
-      }
-
+      const payback = evaluateBreakEvenPayback({
+        hwA,
+        annualOpA: opA,
+        hwB,
+        annualOpB: opB,
+        years: safeYears,
+        currency: curr,
+      });
+      const linesIdentical = payback.linesIdentical;
+      const crossYear = payback.kind === "finite" && payback.crossYear !== null && payback.crossYear > 0.01 ? payback.crossYear : null;
+      const crossMonths = crossYear !== null ? payback.months : null;
+      const crossCost = crossYear !== null ? payback.crossCost : null;
       const crossInHorizon =
         crossYear !== null &&
         crossMonths !== null &&
         crossCost !== null &&
-        crossYear > 0.01 &&
-        crossYear <= safeYears + 1e-6;
+        payback.withinHorizon;
 
       // Update header break-even status pill
       if (chartBreakevenPillEl) {
@@ -1290,14 +1284,14 @@ const jsonLd = [
           chartBreakevenPillEl.textContent = isKo
             ? `손익분기 ${crossMonths.toFixed(1)}개월 (${safeYears}년 초과)`
             : `Crossover ${crossMonths.toFixed(1)} mo (> ${safeYears} yr)`;
-        } else if (Math.abs(hwDiff) < epsMoney) {
+        } else if (payback.kind === "month_0") {
           chartBreakevenPillEl.className =
             "inline-flex items-center gap-1.5 rounded border border-teal-700/50 bg-[#0b2626] px-2.5 py-1 font-mono text-[11px] font-semibold text-teal-200";
           chartBreakevenPillEl.textContent = isKo
             ? "초기가 동일 · 0년차부터 격차"
             : "Same Upfront · Diverges Yr 0";
         } else {
-          const day1Side = hwA < hwB ? "A" : "B";
+          const day1Side = payback.cheaperUpfrontSide === "B" ? "B" : "A";
           const pillCls =
             day1Side === "A"
               ? "border-sky-700/60 bg-[#0f1f30] text-sky-200"
@@ -1534,32 +1528,35 @@ const jsonLd = [
         }
       }
 
-      // Break-even Payback Months
+      // Break-even Payback Months (unified tco-ups module)
       if (paybackMonthsEl && paybackNoteEl) {
-        const hwDiff = mA.hw - mB.hw; // >0 means A costs more upfront
-        const opSavingsPerYearForMoreExpensive =
-          hwDiff > 0 ? mB.annualOp - mA.annualOp : mA.annualOp - mB.annualOp;
-        const moreExpLabel = hwDiff > 0 ? `A (${skuA.name})` : `B (${skuB.name})`;
-        const cheaperLabel = hwDiff > 0 ? `B (${skuB.name})` : `A (${skuA.name})`;
+        const pb = evaluateBreakEvenPayback({
+          hwA: mA.hw,
+          annualOpA: mA.annualOp,
+          hwB: mB.hw,
+          annualOpB: mB.annualOp,
+          years,
+          currency: tariff.currency,
+        });
+        const moreExpLabel = pb.moreExpensiveSide === "A" ? `A (${skuA.name})` : `B (${skuB.name})`;
+        const cheaperLabel = pb.cheaperUpfrontSide === "B" ? `B (${skuB.name})` : `A (${skuA.name})`;
 
-        if (Math.abs(hwDiff) < (tariff.currency === "KRW" ? 100 : 0.5)) {
+        if (pb.kind === "identical" || pb.kind === "month_0") {
           paybackMonthsEl.textContent = isKo ? "즉시 (0개월)" : "Month 0";
           paybackNoteEl.textContent = isKo
             ? "초기 출고가가 동일하므로 연간 전기·소모품 유지비가 낮은 모델이 첫날부터 유리합니다."
             : "Identical upfront MSRP — the lower operating-cost model wins immediately from Day 1.";
-        } else if (opSavingsPerYearForMoreExpensive <= 0) {
+        } else if (pb.kind === "never" || pb.months === null) {
           paybackMonthsEl.textContent = isKo ? "회수 불가" : "Never";
           paybackNoteEl.textContent = isKo
             ? `${cheaperLabel}가 초기 구매가와 연간 유지비 모두 유리해 첫날부터 우세합니다.`
             : `${cheaperLabel} costs less upfront AND costs the same or less to run — immediate Day-1 win.`;
         } else {
-          const months = (Math.abs(hwDiff) / opSavingsPerYearForMoreExpensive) * 12;
-          paybackMonthsEl.textContent = isKo ? `${months.toFixed(1)}개월` : `${months.toFixed(1)} mo`;
-          const withinHorizon = months <= years * 12;
-          paybackNoteEl.textContent = withinHorizon
+          paybackMonthsEl.textContent = isKo ? `${pb.months.toFixed(1)}개월` : `${pb.months.toFixed(1)} mo`;
+          paybackNoteEl.textContent = pb.withinHorizon
             ? isKo
-              ? `${moreExpLabel}의 초기 차액(${fmtMoney(Math.abs(hwDiff), tariff.currency)})을 ${years}년(${years * 12}개월) 이내 회수합니다.`
-              : `${moreExpLabel} recovers its ${fmtMoney(Math.abs(hwDiff), tariff.currency)} premium inside your ${years}-yr horizon.`
+              ? `${moreExpLabel}의 초기 차액(${fmtMoney(pb.hwDiffAbs, tariff.currency)})을 ${years}년(${years * 12}개월) 이내 회수합니다.`
+              : `${moreExpLabel} recovers its ${fmtMoney(pb.hwDiffAbs, tariff.currency)} premium inside your ${years}-yr horizon.`
             : isKo
               ? `${moreExpLabel}가 유지비는 절감하지만 ${years}년(${years * 12}개월) 내 초기 차액 회수는 어렵습니다.`
               : `${moreExpLabel} saves annually, but payback exceeds your ${years}-yr (${years * 12} mo) horizon.`;
@@ -1673,10 +1670,12 @@ const jsonLd = [
         }
       });
 
-      const minUpsW = Math.ceil(combinedPeakW * 1.4);
-      const vaSteps = [600, 750, 900, 1000, 1200, 1500, 2000, 3000];
-      const rawVa = Math.max(minUpsW / 0.6, combinedTypW * 2.4);
-      const recVa = vaSteps.find((v) => v >= rawVa) ?? 3000;
+      const sizing = recommendUpsSizing({
+        peakLoadW: combinedPeakW,
+        typicalLoadW: combinedTypW,
+      });
+      const minUpsW = sizing.minUpsWatt;
+      const recVa = sizing.recommendedVaClass;
 
       if (typTotalEl) typTotalEl.textContent = `${combinedTypW.toFixed(1)} W`;
       if (peakTotalEl) peakTotalEl.textContent = `${Math.round(combinedPeakW)} W`;
@@ -1695,23 +1694,19 @@ const jsonLd = [
           const upsW = u.upsWatt || 400;
           const upsVa = u.upsVa || 750;
           const halfMin = u.upsRuntimeHalfMin || 8;
-          const voltageStr = u.inputVoltageRange.toLowerCase();
-          const is120Only = !u.dualVoltage && voltageStr.includes("120v") && !voltageStr.includes("230v");
-          const is230Only = !u.dualVoltage && voltageStr.includes("230v") && !voltageStr.includes("120v");
-          const gridMismatch =
-            (activeGrid === "230" && is120Only) || (activeGrid === "120" && is230Only);
-          const pfcViolation = needPfc && u.upsWaveform !== "pure-sine";
-          const loadPct = combinedTypW > 0 ? Math.round((combinedTypW / upsW) * 100) : 0;
-          const overload = combinedTypW > upsW * 0.9 || combinedPeakW > upsW;
-
-          const runtimeMin =
-            combinedTypW > 0
-              ? Math.max(
-                  1,
-                  Math.min(240, halfMin * Math.pow((0.5 * upsW) / Math.max(combinedTypW, 10), 1.15))
-                )
-              : 240;
-          const safeShutdownOk = runtimeMin >= 5 && !overload && !gridMismatch;
+          const compat = evaluateUpsCompatibility({
+            upsWattRating: upsW,
+            halfLoadRuntimeMin: halfMin,
+            upsWaveform: u.upsWaveform,
+            dualVoltage: u.dualVoltage,
+            inputVoltageRange: u.inputVoltageRange,
+            activeGrid,
+            requireActivePfc: needPfc,
+            combinedTypW,
+            combinedPeakW,
+          });
+          const { is120Only, gridMismatch, pfcViolation, loadPct, overload, runtimeMin, safeShutdownOk } =
+            compat;
 
           let verdictCls = "badge-pass";
           let verdictText = isKo ? "안전 호환 (PASS)" : "COMPATIBLE (PASS)";

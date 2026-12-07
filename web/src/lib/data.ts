@@ -48,95 +48,77 @@ function resolveRepoRoot(): string {
 
 const REPO_ROOT = resolveRepoRoot();
 
-function readJsonSafe<T>(relPath: string, fallback: T): T {
+interface PilotManifest {
+  pilot_version?: string;
+  active_locales?: ActiveLocale[];
+  items: Record<PilotVertical, string[]>;
+  vs_pairs?: Partial<Record<PilotVertical, Array<[string, string]>>>;
+  matrix_compat?: Partial<Record<PilotVertical, Array<{ archetype: string; slug: string }>>>;
+}
+
+function readJsonRequired<T>(relPath: string): T {
   const fullPath = path.join(REPO_ROOT, relPath);
   if (!fs.existsSync(fullPath)) {
-    return fallback;
+    throw new Error(`[SpecMatrix SSOT] Required file missing: ${relPath}`);
   }
   try {
     const raw = fs.readFileSync(fullPath, "utf-8");
     return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`[SpecMatrix SSOT] Invalid JSON in required file ${relPath}: ${msg}`);
   }
+}
+
+function readJsonOptional<T>(relPath: string): T | null {
+  const fullPath = path.join(REPO_ROOT, relPath);
+  if (!fs.existsSync(fullPath)) {
+    return null;
+  }
+  try {
+    const raw = fs.readFileSync(fullPath, "utf-8");
+    return JSON.parse(raw) as T;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`[SpecMatrix SSOT] Invalid JSON in ${relPath}: ${msg}`);
+  }
+}
+
+let cachedManifest: PilotManifest | null = null;
+export function getPilotManifest(): PilotManifest {
+  if (cachedManifest) return cachedManifest;
+  const parsed = readJsonRequired<PilotManifest>("data/pilot-manifest.json");
+  if (!parsed || typeof parsed !== "object" || !parsed.items || typeof parsed.items !== "object") {
+    throw new Error("[SpecMatrix SSOT] data/pilot-manifest.json missing valid items map");
+  }
+  cachedManifest = parsed;
+  return cachedManifest;
 }
 
 let cachedConfig: MonetizationConfig | null = null;
 export function getMonetizationConfig(): MonetizationConfig {
   if (cachedConfig) return cachedConfig;
-  cachedConfig = readJsonSafe<MonetizationConfig>("config/monetization-config.v2.json", {
-    schemaVersion: "2.0",
-    siteUrl: "https://specmatrix.io",
-    siteName: "SpecMatrix Global",
-    pricingMode: "msrp_benchmark_mode",
-    adsenseId: "ca-pub-8587506565277191",
-    adsTxtLine: "google.com, pub-8587506565277191, DIRECT, f08c47fec0942fa0",
-    adsenseSlots: {},
-    coupang: {
-      partnersId: "AF2200875",
-      defaultSubId: "specmatrix-kr",
-      redirectUrl: "",
-      iframeUrl: "",
-      verticalSubIds: {
-        wattcheck: "sm-watt-kr",
-        puregram: "sm-pure-kr",
-        cyclegear: "sm-cycle-kr",
-        hometech: "sm-home-kr",
-      },
-    },
-    amazonOneLink: { us: "kbu3986-20" },
-    globalAffiliates: {},
-    analytics: {
-      ga4MeasurementId: "",
-      clarityProjectId: "",
-      cfBeaconToken: "",
-    },
-    verification: {
-      gsc: "srNR80vNCy3sBgCrxGn_bZLwTPgwsvqmdTxF4arEhw4",
-      naver: "8c10763f9e41c812023c31dc42cce3517af9ad25",
-      indexNowKey: "",
-    },
-    releaseGate: {
-      activeLocales: ["en", "ko"],
-      releaseWaveMax: 1,
-      maxPublishedPages: 200,
-      quarantineCircuitBreakerPct: 15,
-      minTrustScore: 95,
-      minInfoGainScore: 75,
-      minCitations: 2,
-    },
-    compliance: {
-      euCmpReady: false,
-      disclosures: {
-        en: "Disclosure: As an Amazon Associate and affiliate partner, SpecMatrix Global earns from qualifying purchases at no extra cost to you. Prices shown are manufacturer MSRP benchmarks; verify live checkout pricing on official stores.",
-        ko: "고지: 이 페이지는 쿠팡 파트너스 및 아마존 어소시에이트 등 글로벌 제휴 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다. 표기 가격은 제조사 공식 출고가(MSRP) 기준 참고가이며, 실제 결제가는 공식 판매처에서 확인해 주세요.",
-      },
-    },
-    updatedAt: "2026-11-22",
-  });
+  cachedConfig = readJsonRequired<MonetizationConfig>("config/monetization-config.v2.json");
   return cachedConfig;
 }
 
 let cachedCoupangDeeplinks: Record<string, string> | null = null;
 export function getCoupangDeeplinks(): Record<string, string> {
   if (cachedCoupangDeeplinks) return cachedCoupangDeeplinks;
-  const parsed = readJsonSafe<{ links?: Record<string, string> }>(
-    "config/coupang-deeplinks.json",
-    { links: {} }
+  const parsed = readJsonRequired<{ links?: Record<string, string> }>(
+    "config/coupang-deeplinks.json"
   );
-  cachedCoupangDeeplinks = parsed.links || {};
+  if (!parsed || typeof parsed !== "object" || !parsed.links || typeof parsed.links !== "object") {
+    throw new Error("[SpecMatrix SSOT] config/coupang-deeplinks.json missing valid links object");
+  }
+  cachedCoupangDeeplinks = parsed.links;
   return cachedCoupangDeeplinks;
 }
 
 let cachedFx: FxRates | null = null;
 export function getFxRates(): FxRates {
   if (cachedFx) return cachedFx;
-  cachedFx = readJsonSafe<FxRates>("data/snapshots/fx-rates.json", {
-    base: "USD",
-    source: "ECB / open.er-api baseline",
-    updated_at: "2026-11-22",
-    rates: { USD: 1, KRW: 1400, JPY: 154, EUR: 0.94, GBP: 0.79 },
-  });
+  cachedFx = readJsonRequired<FxRates>("data/snapshots/fx-rates.json");
   return cachedFx;
 }
 
@@ -148,31 +130,32 @@ function loadItemsDir<T extends AnyItem>(vertical: PilotVertical): T[] {
 
   const config = getMonetizationConfig();
   const gate = config.releaseGate;
-  const dirPath = path.join(REPO_ROOT, "data", vertical, "items");
-  if (!fs.existsSync(dirPath)) {
-    itemsCache.set(vertical, []);
-    return [];
+  const manifest = getPilotManifest();
+  const approvedSlugs = manifest.items?.[vertical];
+  if (!Array.isArray(approvedSlugs)) {
+    throw new Error(`[SpecMatrix SSOT] pilot-manifest.json missing items.${vertical} array`);
   }
 
-  const files = fs
-    .readdirSync(dirPath)
-    .filter((f) => f.endsWith(".json"))
-    .sort();
-
   const list: T[] = [];
-  for (const file of files) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(path.join(dirPath, file), "utf-8")) as T;
-      if (!parsed || parsed.vertical !== vertical) continue;
-      if (parsed.release_wave > gate.releaseWaveMax) continue;
-      if (!parsed.audit?.adversarial_pass) continue;
-      if (parsed.audit.trust_score < gate.minTrustScore) continue;
-      if (parsed.audit.info_gain_score < gate.minInfoGainScore) continue;
-      if (!Array.isArray(parsed.citations) || parsed.citations.length < gate.minCitations) continue;
-      list.push(parsed);
-    } catch {
-      // skip invalid file
+  for (const slug of [...approvedSlugs].sort()) {
+    const relItemPath = `data/${vertical}/items/${slug}.json`;
+    const parsed = readJsonRequired<T>(relItemPath);
+    if (!parsed || parsed.vertical !== vertical) {
+      throw new Error(
+        `[SpecMatrix SSOT] Item vertical mismatch in ${relItemPath}: expected "${vertical}", got "${String(parsed?.vertical)}"`
+      );
     }
+    if (parsed.slug !== slug) {
+      throw new Error(
+        `[SpecMatrix SSOT] Item slug mismatch in ${relItemPath}: expected "${slug}", got "${String(parsed.slug)}"`
+      );
+    }
+    if (parsed.release_wave > gate.releaseWaveMax) continue;
+    if (!parsed.audit?.adversarial_pass) continue;
+    if (parsed.audit.trust_score < gate.minTrustScore) continue;
+    if (parsed.audit.info_gain_score < gate.minInfoGainScore) continue;
+    if (!Array.isArray(parsed.citations) || parsed.citations.length < gate.minCitations) continue;
+    list.push(parsed);
   }
 
   itemsCache.set(vertical, list);
@@ -211,16 +194,15 @@ export function getItemBySlug(vertical: PilotVertical, slug: string): AnyItem | 
 let cachedAirlines: AirlineRecord[] | null = null;
 export function getAirlines(): AirlineRecord[] {
   if (cachedAirlines) return cachedAirlines;
-  const raw = readJsonSafe<AirlineRecord[] | { airlines?: AirlineRecord[] }>(
-    "data/wattcheck/airlines.json",
-    []
+  const raw = readJsonRequired<AirlineRecord[] | { airlines?: AirlineRecord[] }>(
+    "data/wattcheck/airlines.json"
   );
   if (Array.isArray(raw)) {
     cachedAirlines = raw;
   } else if (raw && Array.isArray(raw.airlines)) {
     cachedAirlines = raw.airlines;
   } else {
-    cachedAirlines = [];
+    throw new Error("[SpecMatrix SSOT] data/wattcheck/airlines.json must contain an array");
   }
   return cachedAirlines;
 }
@@ -233,9 +215,13 @@ export function getVerticalVsInsights(vertical: PilotVertical): VsInsight[] {
 
   const config = getMonetizationConfig();
   const gate = config.releaseGate;
-  const raw = readJsonSafe<
+  const manifest = getPilotManifest();
+  const approvedPairs = Array.isArray(manifest.vs_pairs?.[vertical])
+    ? new Set(manifest.vs_pairs![vertical]!.map(([a, b]) => `${a}-vs-${b}`))
+    : null;
+  const raw = readJsonRequired<
     VsInsight[] | { pairs?: VsInsight[]; vs?: VsInsight[]; insights?: VsInsight[]; vs_insights?: VsInsight[] }
-  >(`data/${vertical}/vs-insights.json`, []);
+  >(`data/${vertical}/vs-insights.json`);
   const arr = Array.isArray(raw)
     ? raw
     : Array.isArray(raw?.pairs)
@@ -253,6 +239,7 @@ export function getVerticalVsInsights(vertical: PilotVertical): VsInsight[] {
     (entry) =>
       entry &&
       entry.vertical === vertical &&
+      (!approvedPairs || approvedPairs.has(entry.pair_slug)) &&
       entry.release_wave <= gate.releaseWaveMax &&
       entry.info_gain_score >= gate.minInfoGainScore &&
       slugSet.has(entry.slug_a) &&
@@ -280,9 +267,13 @@ export function getVerticalMatrices(vertical: PilotVertical): MatrixPage[] {
 
   const config = getMonetizationConfig();
   const gate = config.releaseGate;
-  const raw = readJsonSafe<
+  const manifest = getPilotManifest();
+  const approvedMatrices = Array.isArray(manifest.matrix_compat?.[vertical])
+    ? new Set(manifest.matrix_compat![vertical]!.map((m) => `${m.archetype}:${m.slug}`))
+    : null;
+  const raw = readJsonRequired<
     MatrixPage[] | { matrices?: MatrixPage[]; pages?: MatrixPage[]; matrix_pages?: MatrixPage[] }
-  >(`data/${vertical}/matrices.json`, []);
+  >(`data/${vertical}/matrices.json`);
   const arr = Array.isArray(raw)
     ? raw
     : Array.isArray(raw?.matrices)
@@ -294,7 +285,11 @@ export function getVerticalMatrices(vertical: PilotVertical): MatrixPage[] {
           : [];
 
   const valid = arr.filter(
-    (m) => m && m.vertical === vertical && m.release_wave <= gate.releaseWaveMax
+    (m) =>
+      m &&
+      m.vertical === vertical &&
+      (!approvedMatrices || approvedMatrices.has(`${m.archetype}:${m.slug}`)) &&
+      m.release_wave <= gate.releaseWaveMax
   );
   matrixCache.set(vertical, valid);
   return valid;
@@ -491,7 +486,7 @@ export function getItemAuditLog(vertical: PilotVertical, slug: string): ItemAudi
     return itemAuditCache.get(cacheKey) ?? null;
   }
 
-  const raw = readJsonSafe<unknown>(`data/audit/${vertical}/${slug}.audit.json`, null);
+  const raw = readJsonOptional<unknown>(`data/audit/${vertical}/${slug}.audit.json`);
   const normalized = normalizeAuditLog(raw, vertical, slug);
   itemAuditCache.set(cacheKey, normalized);
   return normalized;
@@ -502,17 +497,11 @@ let cachedAllAuditLogs: ItemAuditLog[] | null = null;
 export function getAllAuditLogs(): ItemAuditLog[] {
   if (cachedAllAuditLogs) return cachedAllAuditLogs;
 
+  const manifest = getPilotManifest();
   const logs: ItemAuditLog[] = [];
   for (const vertical of PILOT_VERTICALS) {
-    const dirPath = path.join(REPO_ROOT, "data", "audit", vertical);
-    if (!fs.existsSync(dirPath)) continue;
-    const files = fs
-      .readdirSync(dirPath)
-      .filter((f) => f.endsWith(".audit.json"))
-      .sort();
-
-    for (const file of files) {
-      const slug = file.slice(0, -".audit.json".length);
+    const approvedSlugs = Array.isArray(manifest.items?.[vertical]) ? manifest.items[vertical] : [];
+    for (const slug of [...approvedSlugs].sort()) {
       const log = getItemAuditLog(vertical, slug);
       if (log) logs.push(log);
     }
@@ -631,7 +620,7 @@ let cachedIgAuditMap: Record<string, IgItemAuditRecord> | null = null;
 export function getIgAuditMap(): Record<string, IgItemAuditRecord> {
   if (cachedIgAuditMap) return cachedIgAuditMap;
 
-  const raw = readJsonSafe<RawIgReport>("data/audit/ig-audit-report.json", {});
+  const raw = readJsonOptional<RawIgReport>("data/audit/ig-audit-report.json") ?? {};
   const map: Record<string, IgItemAuditRecord> = {};
   for (const entry of Array.isArray(raw.items) ? raw.items : []) {
     const slug = sanitizePublicText(entry?.slug);
@@ -687,10 +676,10 @@ export function getPublicAuditTelemetry(): PublicAuditTelemetry {
   const allVs = getAllVsInsights();
   const allMatrices = getAllMatrices();
 
-  const valReport = readJsonSafe<RawValidationReport>("data/audit/validation-report.json", {});
-  const igReport = readJsonSafe<RawIgReport>("data/audit/ig-audit-report.json", {});
-  const linkReport = readJsonSafe<RawLinkHealthReport>("data/audit/link-health-report.json", {});
-  const stage6Report = readJsonSafe<RawStage6QaReport>("data/audit/stage6-qa-report.json", {});
+  const valReport = readJsonOptional<RawValidationReport>("data/audit/validation-report.json");
+  const igReport = readJsonOptional<RawIgReport>("data/audit/ig-audit-report.json");
+  const linkReport = readJsonOptional<RawLinkHealthReport>("data/audit/link-health-report.json");
+  const stage6Report = readJsonOptional<RawStage6QaReport>("data/audit/stage6-qa-report.json");
 
   const logByKey = new Map<string, ItemAuditLog>();
   for (const log of allLogs) {
@@ -717,7 +706,7 @@ export function getPublicAuditTelemetry(): PublicAuditTelemetry {
   for (const v of PILOT_VERTICALS) {
     const vItems = allItems.filter((it) => it.vertical === v);
     const vLogs = allLogs.filter((l) => l.vertical === v);
-    const vVal = valReport.by_vertical?.[v];
+    const vVal = valReport?.by_vertical?.[v];
 
     let vTrustSum = 0;
     let vMinTrust = Infinity;
@@ -812,46 +801,52 @@ export function getPublicAuditTelemetry(): PublicAuditTelemetry {
     };
   }
 
-  const skusTotal = safeFinite(valReport.counts?.items?.found, allItems.length);
-  const skusPassed = safeFinite(valReport.counts?.items?.passed, allItems.length);
-  const skusFailed = safeFinite(valReport.counts?.items?.failed, 0);
+  const skusTotal = safeFinite(valReport?.counts?.items?.found, allItems.length);
+  const skusPassed = safeFinite(valReport?.counts?.items?.passed, allItems.length);
+  const skusFailed = safeFinite(valReport?.counts?.items?.failed, 0);
 
-  const cb = valReport.circuit_breaker || {};
-  const lh = linkReport.summary || {};
+  const cb = valReport?.circuit_breaker || {};
+  const lh = linkReport?.summary || {};
   const lhKinds = lh.by_source_kind || {};
-  const s6 = stage6Report.stats || {};
-  const s6FailuresCount = Array.isArray(stage6Report.failures) ? stage6Report.failures.length : 0;
+  const s6 = stage6Report?.stats || {};
+  const s6FailuresCount = Array.isArray(stage6Report?.failures) ? stage6Report.failures.length : 0;
+
+  const valPassed = valReport?.overall_passed === true;
+  const igPassed = igReport?.overall_passed === true;
+  const stage6Passed = stage6Report?.overall_passed === true && s6FailuresCount === 0;
+  const linkHealthAudited =
+    Boolean(linkReport?.generated_at) && typeof linkReport?.summary?.dead === "number";
+  const linkHealthPassed = linkHealthAudited && safeFinite(lh.dead, 1) === 0;
 
   const generatedAt = sanitizePublicText(
-    valReport.generated_at || stage6Report.generated_at || igReport.generated_at || getMonetizationConfig().updatedAt
+    valReport?.generated_at ||
+      stage6Report?.generated_at ||
+      igReport?.generated_at ||
+      getMonetizationConfig().updatedAt
   );
 
   cachedPublicTelemetry = {
     schema_version: "1.0.0",
     generated_at: generatedAt,
-    overall_passed:
-      (valReport.overall_passed ?? true) &&
-      (igReport.overall_passed ?? true) &&
-      (stage6Report.overall_passed ?? true) &&
-      safeFinite(lh.dead, 0) === 0,
+    overall_passed: valPassed && igPassed && stage6Passed && linkHealthPassed,
     totals: {
       skus_total: skusTotal,
       skus_passed: skusPassed,
       skus_failed: skusFailed,
       audit_logs_total: allLogs.length,
-      airlines_total: safeFinite(valReport.counts?.airlines?.passed, allAirlines.length),
-      vs_pairs_total: safeFinite(valReport.counts?.vs_pairs?.passed, allVs.length),
-      matrices_total: safeFinite(valReport.counts?.matrices?.passed, allMatrices.length),
+      airlines_total: safeFinite(valReport?.counts?.airlines?.passed, allAirlines.length),
+      vs_pairs_total: safeFinite(valReport?.counts?.vs_pairs?.passed, allVs.length),
+      matrices_total: safeFinite(valReport?.counts?.matrices?.passed, allMatrices.length),
       mean_trust_score: totalTrustCount > 0 ? roundTo(totalTrustSum / totalTrustCount, 2) : 0,
       min_trust_score: Number.isFinite(globalMinTrust) ? globalMinTrust : 0,
       max_trust_score: globalMaxTrust,
       mean_ig_score:
-        safeFinite(igReport.summary?.avg_item_ig_score) ||
+        safeFinite(igReport?.summary?.avg_item_ig_score) ||
         (allItems.length > 0 ? roundTo(totalIgSum / allItems.length, 2) : 0),
       mean_computed_ig_score:
-        safeFinite(igReport.summary?.avg_item_computed_ig_score) ||
+        safeFinite(igReport?.summary?.avg_item_computed_ig_score) ||
         (totalComputedIgCount > 0 ? roundTo(totalComputedIgSum / totalComputedIgCount, 2) : 0),
-      mean_vs_ig_score: safeFinite(igReport.summary?.avg_vs_ig_score, 0),
+      mean_vs_ig_score: safeFinite(igReport?.summary?.avg_vs_ig_score, 0),
       total_citations: totalCitations,
       tier1_citations: totalTier1Citations,
       tier1_citation_ratio_pct:
@@ -863,7 +858,7 @@ export function getPublicAuditTelemetry(): PublicAuditTelemetry {
       human_spot_checked_total: totalSpotChecked,
     },
     circuit_breaker: {
-      status: sanitizePublicText(cb.status) || "GREEN",
+      status: sanitizePublicText(cb.status) || (valReport ? "GREEN" : "PENDING"),
       threshold_pct: safeFinite(cb.threshold_pct, 15),
       quarantined_count: safeFinite(cb.quarantined_count, 0),
       total_items: safeFinite(cb.total_items, skusTotal),
@@ -871,9 +866,9 @@ export function getPublicAuditTelemetry(): PublicAuditTelemetry {
       triggered: Boolean(cb.triggered),
     },
     link_health: {
-      audited_at: sanitizePublicText(linkReport.generated_at),
-      total_unique_urls: safeFinite(lh.total_unique_urls, safeFinite(linkReport.collection?.unique_urls, 0)),
-      total_references: safeFinite(linkReport.collection?.total_references, 0),
+      audited_at: sanitizePublicText(linkReport?.generated_at),
+      total_unique_urls: safeFinite(lh.total_unique_urls, safeFinite(linkReport?.collection?.unique_urls, 0)),
+      total_references: safeFinite(linkReport?.collection?.total_references, 0),
       ok: safeFinite(lh.ok, 0),
       redirect: safeFinite(lh.redirect, 0),
       bot_challenge: safeFinite(lh.bot_challenge, 0),
@@ -887,8 +882,8 @@ export function getPublicAuditTelemetry(): PublicAuditTelemetry {
       },
     },
     stage6_qa: {
-      audited_at: sanitizePublicText(stage6Report.generated_at),
-      overall_passed: stage6Report.overall_passed ?? true,
+      audited_at: sanitizePublicText(stage6Report?.generated_at),
+      overall_passed: stage6Passed,
       total_files: safeFinite(s6.total_files, 0),
       max_total_files: safeFinite(s6.max_total_files, 20000),
       html_files: safeFinite(s6.html_files, 0),

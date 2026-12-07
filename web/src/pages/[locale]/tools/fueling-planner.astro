@@ -632,15 +632,18 @@ const jsonLd = [
             : "Edit any per-serving price below to calculate your exact real-world race cost."}
         </p>
 
+        <p
+          data-affiliate-disclosure="adjacent"
+          class="mt-2.5 rounded-md border border-white/10 bg-[#111111] px-3 py-2 text-[11px] leading-relaxed text-neutral-300"
+        >
+          {cfg.compliance.disclosures[locale]}
+        </p>
+
         <div id="fp-checklist" class="mt-3 space-y-2.5">
           <p class="py-4 text-center text-xs text-neutral-400">
             {isKo ? "선택된 보급식이 없습니다." : "No items added to your race pack yet."}
           </p>
         </div>
-
-        <p class="mt-4 border-t border-white/10 pt-2.5 text-[11px] leading-relaxed text-neutral-400">
-          {cfg.compliance.disclosures[locale]}
-        </p>
       </div>
     </aside>
   </div>

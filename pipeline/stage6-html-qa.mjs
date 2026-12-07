@@ -20,6 +20,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  scanSecretAndPiiLeaks,
+  scanTextForYmylForbiddenTerms,
+} from "./physics-math.mjs";
 
 export const CLOUDFLARE_PAGES_MAX_FILES = 20000;
 export const DEFAULT_MIN_CORE_PAGES = 200;
@@ -100,7 +104,7 @@ const DEFAULT_AFFILIATE_QUERY_PATTERNS = [
 const ADSENSE_SCRIPT_REGEX = /adsbygoogle\.js|pagead2\.googlesyndication\.com/i;
 const LAUNCHPAD_PATH_REGEX = /(^|\/)launchpad(\/|$|\.)/i;
 const LAUNCHPAD_TEXT_REGEX = /\blaunchpad\b|ops\/launchpad/i;
-const LOCAL_PATH_PII_REGEX = /[A-Za-z]:(?:\\|\\\\|\/)Users(?:\\|\\\\|\/)/i;
+export const FORBIDDEN_IHERB_TEXT_REGEX = /\biherb\b|아이허브/i;
 const TEXT_SCAN_EXTENSIONS = new Set([
   ".html",
   ".js",
@@ -419,9 +423,195 @@ export function isAffiliateUrl(urlStr, queryPatterns = DEFAULT_AFFILIATE_QUERY_P
 }
 
 /**
+ * Determine whether an affiliate URL carries valid configured affiliate tracking
+ * (Amazon tag=, official Coupang link.coupang.com/a/ deeplink, or Coupang lptag=).
+ */
+export function hasValidAffiliateTracking(
+  urlStr,
+  config = {},
+  queryPatterns = DEFAULT_AFFILIATE_QUERY_PATTERNS
+) {
+  if (typeof urlStr !== "string" || !/^https?:\/\//i.test(urlStr)) return false;
+  let parsed;
+  try {
+    parsed = new URL(urlStr);
+  } catch {
+    return false;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (/(^|\.)amazon\./i.test(host)) {
+    const amazonTags = Object.values(config?.amazonOneLink || {})
+      .map((v) => (typeof v === "string" ? v.trim() : ""))
+      .filter(Boolean);
+    const expectedTags = amazonTags.length > 0 ? amazonTags : ["kbu3986-20"];
+    const tagParam = parsed.searchParams.get("tag") || "";
+    return expectedTags.some((t) => tagParam.toLowerCase() === t.toLowerCase());
+  }
+
+  if (host === "link.coupang.com") {
+    if (/^\/a\/[A-Za-z0-9_-]+/i.test(parsed.pathname)) return true;
+    const partnersId =
+      typeof config?.coupang?.partnersId === "string" && config.coupang.partnersId.trim()
+        ? config.coupang.partnersId.trim()
+        : "AF2200875";
+    return (parsed.searchParams.get("lptag") || "").toLowerCase() === partnersId.toLowerCase();
+  }
+
+  if (/(^|\.)coupang\.com$/i.test(host)) {
+    const partnersId =
+      typeof config?.coupang?.partnersId === "string" && config.coupang.partnersId.trim()
+        ? config.coupang.partnersId.trim()
+        : "AF2200875";
+    return (parsed.searchParams.get("lptag") || "").toLowerCase() === partnersId.toLowerCase();
+  }
+
+  if (host === "amzn.to") return true;
+  return queryPatterns.some((re) => re.test(urlStr));
+}
+
+/**
+ * Scan inline <script> blocks (including type="application/json" CTA payloads) and JS bundle text
+ * for dynamic affiliate link templates/URLs missing rel="sponsored nofollow noopener" or affiliate tags.
+ */
+export function scanDynamicAffiliateScriptTemplates(
+  scriptCode,
+  config = {},
+  queryPatterns = DEFAULT_AFFILIATE_QUERY_PATTERNS
+) {
+  const issues = [];
+  const source = String(scriptCode || "");
+  if (!source) return issues;
+
+  // Match <a ...> HTML templates inside JS strings/template literals (including escaped quotes)
+  const anchorRe = /<a\b((?:\\.|[^<>\\]){0,1200})>/gi;
+  let m;
+  while ((m = anchorRe.exec(source)) !== null) {
+    const rawAttrs = m[1].replace(/\\(["'])/g, "$1");
+    const isDynamicAffiliateTag =
+      /data-affiliate-(?:store|mode|sku|vertical)\b/i.test(rawAttrs) ||
+      /\bhref\s*=\s*["'][^"']*(?:amazon\.|coupang\.|amzn\.to|aliexpress\.|awin1\.|avantlink\.|sjv\.io|pxf\.io)/i.test(
+        rawAttrs
+      );
+    if (!isDynamicAffiliateTag) continue;
+
+    const relMatch = rawAttrs.match(/\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
+    const relVal = (relMatch?.[1] ?? relMatch?.[2] ?? relMatch?.[3] ?? "").trim();
+    const relTokens = new Set(relVal.toLowerCase().split(/\s+/).filter(Boolean));
+    const missingRel = REQUIRED_AFFILIATE_REL_TOKENS.filter((t) => !relTokens.has(t));
+    if (missingRel.length > 0) {
+      issues.push({
+        check: "dynamic_affiliate_script_rel_invalid",
+        message: `Dynamic affiliate <a> template missing rel tokens [${missingRel.join(", ")}] (got rel="${relVal}")`,
+      });
+    }
+
+    const hrefMatch = rawAttrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const hrefVal = (hrefMatch?.[1] ?? hrefMatch?.[2] ?? "").trim();
+    if (
+      hrefVal &&
+      /^https?:\/\//i.test(hrefVal) &&
+      !hrefVal.includes("${") &&
+      isAffiliateUrl(hrefVal, queryPatterns) &&
+      !hasValidAffiliateTracking(hrefVal, config, queryPatterns)
+    ) {
+      issues.push({
+        check: "dynamic_affiliate_tag_missing",
+        message: `Dynamic affiliate URL literal "${hrefVal}" is missing required affiliate tracking tag`,
+      });
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Audit inline <script> tags inside an HTML document:
+ *  - <script type="application/json"> payloads: verify affiliate URLs have valid tracking tags
+ *    and any sibling `rel` property includes sponsored, nofollow, noopener
+ *  - Inline JS <script> blocks: verify dynamic <a> affiliate templates include required rel & tags
+ */
+export function auditHtmlScriptAffiliates(
+  html,
+  config = {},
+  queryPatterns = DEFAULT_AFFILIATE_QUERY_PATTERNS
+) {
+  const issues = [];
+  let payloadUrlsChecked = 0;
+  const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let m;
+
+  while ((m = scriptRe.exec(String(html || ""))) !== null) {
+    const attrs = parseAttributes(m[1]);
+    const typeVal = (attrs.type || "").split(";")[0].trim().toLowerCase();
+    const body = m[2].trim();
+    if (!body) continue;
+
+    if (typeVal === "application/ld+json") {
+      continue;
+    }
+
+    if (typeVal === "application/json") {
+      let parsed;
+      try {
+        parsed = JSON.parse(body);
+      } catch {
+        continue;
+      }
+
+      const walk = (node) => {
+        if (!node) return;
+        if (Array.isArray(node)) {
+          for (const item of node) walk(item);
+          return;
+        }
+        if (typeof node === "object") {
+          for (const [k, v] of Object.entries(node)) {
+            if (typeof v === "string" && isAffiliateUrl(v, queryPatterns)) {
+              payloadUrlsChecked += 1;
+              if (!hasValidAffiliateTracking(v, config, queryPatterns)) {
+                issues.push({
+                  check: "dynamic_affiliate_tag_missing",
+                  message: `Inline JSON affiliate URL (${k}="${v}") is missing required affiliate tracking tag`,
+                });
+              }
+              if (typeof node.rel === "string") {
+                const relTokens = new Set(
+                  node.rel.toLowerCase().split(/\s+/).filter(Boolean)
+                );
+                const missingRel = REQUIRED_AFFILIATE_REL_TOKENS.filter((t) => !relTokens.has(t));
+                if (missingRel.length > 0) {
+                  issues.push({
+                    check: "dynamic_affiliate_payload_rel_invalid",
+                    message: `Inline JSON affiliate CTA "${v}" missing rel tokens [${missingRel.join(", ")}] (got rel="${node.rel}")`,
+                  });
+                }
+              }
+            } else if (v && typeof v === "object") {
+              walk(v);
+            }
+          }
+        }
+      };
+
+      walk(parsed);
+      continue;
+    }
+
+    issues.push(...scanDynamicAffiliateScriptTemplates(body, config, queryPatterns));
+  }
+
+  return { issues, payloadUrlsChecked };
+}
+
+/**
  * Extract all affiliate outbound <a> links and validate rel="sponsored nofollow noopener".
  */
-export function extractAffiliateLinks(html, queryPatterns = DEFAULT_AFFILIATE_QUERY_PATTERNS) {
+export function extractAffiliateLinks(
+  html,
+  queryPatterns = DEFAULT_AFFILIATE_QUERY_PATTERNS,
+  config = {}
+) {
   const clean = stripScriptsStylesComments(html);
   const results = [];
   const aRe = /<a\b([^>]*)>/gi;
@@ -441,6 +631,7 @@ export function extractAffiliateLinks(html, queryPatterns = DEFAULT_AFFILIATE_QU
       rel: attrs.rel || "",
       validRel: missingRel.length === 0,
       missingRel,
+      validTracking: hasValidAffiliateTracking(attrs.href, config, queryPatterns),
     });
   }
   return results;
@@ -715,6 +906,74 @@ function resolveSearchEntryPaths(distDir, rawPath, basePath) {
 }
 
 /**
+ * Infer built `siteUrl` and `basePath` directly from `sitemap-index.xml` or `sitemap-0.xml`
+ * (falling back to `sitemap-core.xml` / split sitemaps) inside `distDir`.
+ * Enables standalone `npm run qa:stage6` runs without env vars to validate subpath builds accurately.
+ */
+export function inferBuildOriginAndBasePath(distDir) {
+  if (!distDir || !fs.existsSync(distDir)) return null;
+
+  const locRe = /<loc>\s*([^<\s][^<]*?)\s*<\/loc>/gi;
+
+  // 1. Prefer sitemap-index.xml (<loc>https://host/basePath/sitemap-foo.xml</loc>)
+  const indexPath = path.join(distDir, "sitemap-index.xml");
+  if (fs.existsSync(indexPath)) {
+    const xml = fs.readFileSync(indexPath, "utf8");
+    let m;
+    while ((m = locRe.exec(xml)) !== null) {
+      try {
+        const u = new URL(decodeBasicEntities(m[1].trim()));
+        if (u.protocol !== "https:") continue;
+        const smMatch = u.pathname.match(/^(.*?)\/sitemap-[^/]+\.xml$/i);
+        if (smMatch) {
+          const basePath = smMatch[1] ? `/${smMatch[1].replace(/^\/+|\/+$/g, "")}` : "";
+          return {
+            siteUrl: `${u.origin}${basePath}`,
+            basePath,
+            source: "sitemap-index.xml",
+          };
+        }
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  // 2. Fall back to urlset sitemaps (`sitemap-0.xml`, `sitemap-core.xml`, or any split sitemap)
+  const candidateFiles = [
+    "sitemap-0.xml",
+    "sitemap-core.xml",
+    ...REQUIRED_SPLIT_SITEMAPS.map((s) => s.file),
+  ];
+  for (const fileName of candidateFiles) {
+    const smPath = path.join(distDir, fileName);
+    if (!fs.existsSync(smPath)) continue;
+    const xml = fs.readFileSync(smPath, "utf8");
+    locRe.lastIndex = 0;
+    let m;
+    while ((m = locRe.exec(xml)) !== null) {
+      try {
+        const u = new URL(decodeBasicEntities(m[1].trim()));
+        if (u.protocol !== "https:") continue;
+        const locMatch = u.pathname.match(/^(.*?)\/(?:en|ko)(?:\/|$)/);
+        if (locMatch) {
+          const basePath = locMatch[1] ? `/${locMatch[1].replace(/^\/+|\/+$/g, "")}` : "";
+          return {
+            siteUrl: `${u.origin}${basePath}`,
+            basePath,
+            source: fileName,
+          };
+        }
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * Run complete Stage 6 HTML QA audit on a built `web/dist` directory.
  */
 export function runStage6HtmlQa({
@@ -748,10 +1007,32 @@ export function runStage6HtmlQa({
     }
   }
   const affiliateQueryPatterns = buildAffiliateQueryPatterns(config);
+  const hasExplicitSiteUrl = typeof siteUrlOverride === "string" && siteUrlOverride.trim() !== "";
+  const hasExplicitBasePath = typeof basePathOverride === "string" && basePathOverride.trim() !== "";
+  const inferredOrigin =
+    (!hasExplicitSiteUrl || !hasExplicitBasePath) && fs.existsSync(resolvedDist)
+      ? inferBuildOriginAndBasePath(resolvedDist)
+      : null;
+
   const siteUrl = String(
-    siteUrlOverride || config.siteUrl || "https://specmatrix.io"
+    hasExplicitSiteUrl
+      ? siteUrlOverride
+      : inferredOrigin?.siteUrl || config.siteUrl || "https://specmatrix.io"
   ).replace(/\/+$/, "");
-  const rawBasePath = String(basePathOverride || "").trim();
+
+  let rawBasePath = hasExplicitBasePath ? String(basePathOverride).trim() : "";
+  if (!rawBasePath) {
+    if (hasExplicitSiteUrl) {
+      try {
+        const parsedExplicit = new URL(siteUrl);
+        rawBasePath = parsedExplicit.pathname && parsedExplicit.pathname !== "/" ? parsedExplicit.pathname : "";
+      } catch {
+        rawBasePath = "";
+      }
+    } else if (inferredOrigin?.basePath) {
+      rawBasePath = inferredOrigin.basePath;
+    }
+  }
   const basePath =
     rawBasePath && rawBasePath !== "/"
       ? `/${rawBasePath.replace(/^\/+|\/+$/g, "")}`
@@ -811,7 +1092,7 @@ export function runStage6HtmlQa({
   const allFiles = walkFiles(resolvedDist);
   const htmlFiles = allFiles.filter((f) => f.toLowerCase().endsWith(".html"));
 
-  // 0. Hard safety gate: zero launchpad files/strings and zero local Windows path PII leaks in web/dist
+  // 0. Hard safety gate: zero launchpad files/strings, zero PII/secrets, and valid dynamic JS affiliate templates in web/dist
   for (const absFile of allFiles) {
     const relFile = path.relative(resolvedDist, absFile).replace(/\\/g, "/");
     if (LAUNCHPAD_PATH_REGEX.test(relFile)) {
@@ -831,12 +1112,21 @@ export function runStage6HtmlQa({
           message: `Forbidden Launchpad reference leaked into public build file: ${relFile}`,
         });
       }
-      if (LOCAL_PATH_PII_REGEX.test(text)) {
+      for (const hit of scanSecretAndPiiLeaks(text)) {
         failures.push({
-          check: "local_path_pii_leak",
+          check: hit.id === "windows_user_path" ? "local_path_pii_leak" : `pii_secret_${hit.id}`,
           file: relFile,
-          message: `Local Windows user path PII leaked into public build file: ${relFile}`,
+          message: `${hit.label} leaked into public build file: ${relFile}`,
         });
+      }
+      if (ext === ".js" || ext === ".mjs") {
+        for (const issue of scanDynamicAffiliateScriptTemplates(text, config, affiliateQueryPatterns)) {
+          failures.push({
+            check: issue.check,
+            file: relFile,
+            message: issue.message,
+          });
+        }
       }
     }
   }
@@ -872,7 +1162,8 @@ export function runStage6HtmlQa({
     const isErrorPage = isErrorFallbackPage(relFile);
     if (isErrorPage) errorFallbackPages += 1;
 
-    // 2. Forbidden leak tokens in visible text
+    // 2. Forbidden leak tokens, iHerb text ban & PureGram YMYL filter in visible HTML text
+    const visibleText = stripNonVisibleHtml(html);
     const leakHits = scanVisibleLeakTokens(html);
     for (const hit of leakHits) {
       failures.push({
@@ -880,6 +1171,28 @@ export function runStage6HtmlQa({
         file: relFile,
         message: `Forbidden token "${hit.token}" leaked in visible text near: "${hit.snippet}"`,
       });
+    }
+
+    if (FORBIDDEN_IHERB_TEXT_REGEX.test(visibleText)) {
+      const match = visibleText.match(FORBIDDEN_IHERB_TEXT_REGEX);
+      const idx = match?.index ?? 0;
+      const snippet = visibleText.slice(Math.max(0, idx - 25), Math.min(visibleText.length, idx + 35));
+      failures.push({
+        check: "forbidden_iherb_text",
+        file: relFile,
+        message: `Permanently forbidden iHerb text "${match?.[0] || "iherb"}" found in HTML body near: "${snippet}"`,
+      });
+    }
+
+    if (/^\/(en|ko)\/(?:puregram\/|tools\/fueling-planner\/)/.test(routePath)) {
+      const ymylHits = scanTextForYmylForbiddenTerms(visibleText);
+      for (const hit of ymylHits) {
+        failures.push({
+          check: "puregram_ymyl_forbidden_term",
+          file: relFile,
+          message: `Forbidden YMYL term (${hit.rule_id}) "${hit.matched}" found in PureGram HTML near: "${hit.snippet}"`,
+        });
+      }
     }
 
     // 2b. Permanently forbidden outbound hosts (iherb.com) — HARD-FAIL
@@ -1064,8 +1377,8 @@ export function runStage6HtmlQa({
       }
     }
 
-    // 5b. Affiliate outbound link rel="sponsored nofollow noopener"
-    const affLinks = extractAffiliateLinks(html, affiliateQueryPatterns);
+    // 5b. Affiliate outbound link rel="sponsored nofollow noopener" & tracking tags (static + inline <script>)
+    const affLinks = extractAffiliateLinks(html, affiliateQueryPatterns, config);
     for (const link of affLinks) {
       totalAffiliateLinksChecked += 1;
       if (!link.validRel) {
@@ -1075,6 +1388,23 @@ export function runStage6HtmlQa({
           message: `Affiliate link "${link.href}" missing rel tokens [${link.missingRel.join(", ")}] (got rel="${link.rel}")`,
         });
       }
+      if (!link.validTracking) {
+        failures.push({
+          check: "affiliate_link_tag_missing",
+          file: relFile,
+          message: `Affiliate link "${link.href}" is missing required affiliate tracking tag`,
+        });
+      }
+    }
+
+    const scriptAffAudit = auditHtmlScriptAffiliates(html, config, affiliateQueryPatterns);
+    totalAffiliateLinksChecked += scriptAffAudit.payloadUrlsChecked;
+    for (const issue of scriptAffAudit.issues) {
+      failures.push({
+        check: issue.check,
+        file: relFile,
+        message: issue.message,
+      });
     }
 
     // If a non-localized page contains affiliate links, require a disclosure too

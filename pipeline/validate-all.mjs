@@ -26,7 +26,12 @@ import {
   VsInsightSchema,
   WattCheckItemSchema,
 } from "../schemas/ssot-schema.mjs";
-import { REAL_ASIN_REGEX, verifyItemComplete } from "./physics-math.mjs";
+import {
+  REAL_ASIN_REGEX,
+  scanObjectForYmylForbiddenTerms,
+  scanSecretAndPiiLeaks,
+  verifyItemComplete,
+} from "./physics-math.mjs";
 
 const VERTICALS = ["wattcheck", "puregram", "cyclegear", "hometech"];
 const ITEM_SCHEMAS = {
@@ -41,8 +46,7 @@ const MIN_AIRLINES_COUNT = 30;
 const EU_LOCALES = new Set(["de", "es"]);
 const PRICE_STALE_MAX_DAYS = 30;
 const FX_STALE_MAX_DAYS = 7;
-const LOCAL_PATH_PII_REGEX = /[A-Za-z]:(?:\\|\\\\|\/)Users(?:\\|\\\\|\/)/i;
-const FORBIDDEN_IHERB_REGEX = /iherb\.com|iherbCode|아이허브/i;
+const FORBIDDEN_IHERB_REGEX = /iherb\.com|iherbCode|\biherb\b|아이허브/i;
 const GENERATED_AUDIT_REPORT_FILES = new Set([
   "validation-report.json",
   "ig-audit-report.json",
@@ -249,16 +253,24 @@ export function runValidation({ rootDir, writeReport = true, referenceDate } = {
     const itemsDir = path.join(resolvedRoot, "data", vertical, "items");
     const auditDir = path.join(resolvedRoot, "data", "audit", vertical);
 
-    // Check for any unlisted item files on disk
+    // Hard fail on any unlisted item files on disk (pilot-manifest.json is SSOT)
     if (fs.existsSync(itemsDir)) {
       const diskFiles = fs.readdirSync(itemsDir).filter((f) => f.endsWith(".json"));
       for (const fileName of diskFiles) {
         const slugFromFile = fileName.replace(/\.json$/, "");
         if (!expectedSlugSet.has(slugFromFile)) {
-          warnings.push({
-            code: "UNLISTED_ITEM_FILE",
+          failures.push({
+            category: "manifest",
+            vertical,
+            id: slugFromFile,
             file: relPath(resolvedRoot, path.join(itemsDir, fileName)),
-            message: `Item file "${fileName}" is not listed in pilot-manifest.json`,
+            errors: [
+              {
+                code: "UNLISTED_ITEM_FILE",
+                field: `items.${vertical}`,
+                message: `Item file "${fileName}" is not listed in pilot-manifest.json (single source of truth)`,
+              },
+            ],
           });
         }
       }
@@ -693,6 +705,17 @@ export function runValidation({ rootDir, writeReport = true, referenceDate } = {
         });
       }
 
+      if (vertical === "puregram") {
+        const ymylHits = scanObjectForYmylForbiddenTerms(entry, "");
+        for (const hit of ymylHits) {
+          entryErrors.push({
+            code: "PURE_YMYL_FORBIDDEN_TERM",
+            field: hit.field,
+            message: `Forbidden YMYL term matched in PureGram VS insight (${hit.rule_id}): "${hit.matched}"`,
+          });
+        }
+      }
+
       if (entryErrors.length > 0) {
         counts.vs_pairs.failed += 1;
         byVertical[vertical].vs_pairs.failed += 1;
@@ -852,6 +875,17 @@ export function runValidation({ rootDir, writeReport = true, referenceDate } = {
         }
       }
 
+      if (vertical === "puregram") {
+        const ymylHits = scanObjectForYmylForbiddenTerms(m, "");
+        for (const hit of ymylHits) {
+          mErrors.push({
+            code: "PURE_YMYL_FORBIDDEN_TERM",
+            field: hit.field,
+            message: `Forbidden YMYL term matched in PureGram matrix (${hit.rule_id}): "${hit.matched}"`,
+          });
+        }
+      }
+
       if (mErrors.length > 0) {
         counts.matrices.failed += 1;
         byVertical[vertical].matrices.failed += 1;
@@ -917,11 +951,11 @@ export function runValidation({ rootDir, writeReport = true, referenceDate } = {
       }
       const rawText = fs.readFileSync(fileAbs, "utf8");
       const complianceErrors = [];
-      if (LOCAL_PATH_PII_REGEX.test(rawText)) {
+      for (const hit of scanSecretAndPiiLeaks(rawText)) {
         complianceErrors.push({
-          code: "PII_LOCAL_PATH_LEAK",
+          code: hit.code,
           field: "(file)",
-          message: `Local Windows user path detected in ${rel} (forbidden in PUBLIC repo)`,
+          message: `${hit.label} detected in ${rel} (forbidden in PUBLIC repo)`,
         });
       }
       if (FORBIDDEN_IHERB_REGEX.test(rawText)) {

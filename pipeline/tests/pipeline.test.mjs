@@ -18,6 +18,7 @@ import {
   verifyHomeTechPhysics,
   verifyCrossAuditGuards,
   scanYmylForbiddenTerms,
+  scanSecretAndPiiLeaks,
 } from "../physics-math.mjs";
 import {
   DEFAULT_FX_RATES,
@@ -59,6 +60,9 @@ import {
   extractMetaTags,
   isValidPngBuffer,
   validateSearchIndexPayload,
+  inferBuildOriginAndBasePath,
+  auditHtmlScriptAffiliates,
+  scanDynamicAffiliateScriptTemplates,
   runStage6HtmlQa,
   REQUIRED_SPLIT_SITEMAPS,
   REQUIRED_OG_IMAGES,
@@ -2670,6 +2674,213 @@ describe("hardened guards: link health soft-404/WAF, cross-SKU ASIN, PureGram no
       assert.ok(checks.has("canonical_not_self_referencing"));
       assert.ok(checks.has("internal_link_missing_trailing_slash"));
       assert.ok(fs.existsSync(reportOut));
+    } finally {
+      fs.rmSync(tmpDist, { recursive: true, force: true });
+    }
+  });
+
+  it("hard-fails runValidation on UNLISTED_ITEM_FILE, PureGram VS/matrix YMYL terms, and expanded PII/secret leaks", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "specmatrix-hardened-val-"));
+    try {
+      fs.cpSync(path.join(REPO_ROOT, "config"), path.join(tmpRoot, "config"), { recursive: true });
+      fs.cpSync(path.join(REPO_ROOT, "schemas"), path.join(tmpRoot, "schemas"), { recursive: true });
+      fs.cpSync(path.join(REPO_ROOT, "data"), path.join(tmpRoot, "data"), { recursive: true });
+
+      // 1. Add unlisted item file -> must be a HARD failure (not warning)
+      const unlistedPath = path.join(tmpRoot, "data", "wattcheck", "items", "rogue-unlisted-sku.json");
+      fs.writeFileSync(unlistedPath, JSON.stringify({ slug: "rogue-unlisted-sku" }), "utf8");
+
+      // 2. Inject YMYL medical claim into PureGram vs-insights.json & matrices.json
+      const pgVsPath = path.join(tmpRoot, "data", "puregram", "vs-insights.json");
+      const pgVs = JSON.parse(fs.readFileSync(pgVsPath, "utf8"));
+      pgVs[0].verdict.en.bottom_line += " This gel cures disease rapidly.";
+      fs.writeFileSync(pgVsPath, JSON.stringify(pgVs, null, 2), "utf8");
+
+      const pgMatPath = path.join(tmpRoot, "data", "puregram", "matrices.json");
+      const pgMat = JSON.parse(fs.readFileSync(pgMatPath, "utf8"));
+      pgMat[0].i18n.ko.intro += " 이 성분은 질병을 치료합니다.";
+      fs.writeFileSync(pgMatPath, JSON.stringify(pgMat, null, 2), "utf8");
+
+      // 3. Inject expanded PII/secret leaks in config snapshot copy
+      const fxCopyPath = path.join(tmpRoot, "data", "snapshots", "fx-rates.json");
+      const fxObj = JSON.parse(fs.readFileSync(fxCopyPath, "utf8"));
+      fxObj.leaked_unix_path = "/home/developer/workspace/secret.json";
+      fxObj.leaked_sa = "bot@my-proj.iam.gserviceaccount.com";
+      fxObj.leaked_token = "ghp_1234567890abcdef123456";
+      fs.writeFileSync(fxCopyPath, JSON.stringify(fxObj, null, 2), "utf8");
+
+      const res = runValidation({ rootDir: tmpRoot, writeReport: false });
+      assert.equal(res.overall_passed, false);
+      const codes = new Set(res.failures.flatMap((f) => f.errors.map((e) => e.code)));
+      assert.ok(codes.has("UNLISTED_ITEM_FILE"), "UNLISTED_ITEM_FILE must be a hard failure");
+      assert.ok(
+        !res.warnings.some((w) => w.code === "UNLISTED_ITEM_FILE"),
+        "UNLISTED_ITEM_FILE must no longer be downgraded to a warning"
+      );
+      assert.ok(codes.has("PURE_YMYL_FORBIDDEN_TERM"), "PureGram VS/matrices must enforce YMYL filter");
+      assert.ok(codes.has("PII_UNIX_HOME_PATH_LEAK"));
+      assert.ok(codes.has("SECRET_GCP_SA_EMAIL"));
+      assert.ok(codes.has("SECRET_GITHUB_TOKEN"));
+
+      // Verify expanded PII/secret scanner catches all required patterns and does NOT false-positive on Air Canada URL
+      const allLeaks = scanSecretAndPiiLeaks(
+        [
+          'path="/Users/alice/repo"',
+          'path="/home/bob/work"',
+          'dir="~/.gemini/antigravity"',
+          "-----BEGIN PRIVATE KEY-----",
+          "sa@proj.iam.gserviceaccount.com",
+          "AIzaSyDummyKey1234567890abcd",
+          "ghp_1234567890abcdef123456",
+          "ya29.a0AfH6SMB1234567890abcdef",
+        ].join("\n")
+      );
+      const leakIds = new Set(allLeaks.map((h) => h.id));
+      for (const expectedId of [
+        "unix_users_home_path",
+        "unix_linux_home_path",
+        "gemini_config_dir",
+        "pem_private_key",
+        "gcp_service_account_email",
+        "google_api_key",
+        "github_token",
+        "google_oauth_token",
+      ]) {
+        assert.ok(leakIds.has(expectedId), `Missing expected secret/PII rule hit: ${expectedId}`);
+      }
+      assert.equal(
+        scanSecretAndPiiLeaks(
+          "https://www.aircanada.com/ca/en/aco/home/plan/baggage/restricted-and-prohibited-items.html"
+        ).length,
+        0,
+        "Air Canada /aco/home/plan/ URL must NOT false-positive"
+      );
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("auto-infers subpath siteUrl/basePath in Stage 6 QA and blocks iHerb text, PureGram HTML YMYL & bad <script> affiliates", () => {
+    const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), "specmatrix-stage6-infer-"));
+    try {
+      const subBase = "/specmatrix-global";
+      const subSite = `https://kbu3986.github.io${subBase}`;
+
+      // 1. Test inferBuildOriginAndBasePath from sitemap-0.xml fallback first
+      fs.writeFileSync(
+        path.join(tmpDist, "sitemap-0.xml"),
+        `<urlset><url><loc>${subSite}/en/about/</loc></url></urlset>`,
+        "utf8"
+      );
+      const fromSm0 = inferBuildOriginAndBasePath(tmpDist);
+      assert.equal(fromSm0?.siteUrl, subSite);
+      assert.equal(fromSm0?.basePath, subBase);
+      fs.unlinkSync(path.join(tmpDist, "sitemap-0.xml"));
+
+      // 2. Build a complete subpath mock dist and verify standalone runStage6HtmlQa() PASSES without env overrides!
+      const writeSubPage = (route, locale, extraBody = "") => {
+        const clean = route.replace(/^\/+|\/+$/g, "");
+        const dir = clean ? path.join(tmpDist, clean) : tmpDist;
+        fs.mkdirSync(dir, { recursive: true });
+        const rest = route.replace(/^\/(en|ko)/, "") || "/";
+        const normRest = rest.endsWith("/") ? rest : `${rest}/`;
+        const disclosure =
+          locale === "ko"
+            ? "고지: 쿠팡 파트너스 활동의 일환으로 일정액의 수수료를 제공받습니다."
+            : "Disclosure: As an Amazon Associate, SpecMatrix Global earns from qualifying purchases.";
+        fs.writeFileSync(
+          path.join(dir, "index.html"),
+          `<!doctype html><html lang="${locale}"><head>
+            <link rel="canonical" href="${subSite}/${locale}${normRest}" />
+            <link rel="alternate" hreflang="en" href="${subSite}/en${normRest}" />
+            <link rel="alternate" hreflang="ko" href="${subSite}/ko${normRest}" />
+            <link rel="alternate" hreflang="x-default" href="${subSite}/en${normRest}" />
+            <meta property="og:image" content="${subSite}/og/og-default.png" />
+            <meta name="twitter:card" content="summary_large_image" />
+          </head><body>
+            <a href="${subBase}/${locale}/">Home</a>
+            <p>${disclosure}</p>
+            ${extraBody}
+          </body></html>`,
+          "utf8"
+        );
+      };
+
+      fs.writeFileSync(path.join(tmpDist, "index.html"), "<!doctype html><html><body>Root</body></html>", "utf8");
+      writeSubPage("/en/", "en");
+      writeSubPage("/ko/", "ko");
+      writeSubPage("/en/puregram/item/maurten-gel-100/", "en", `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product"}</script>`);
+      writeSubPage("/ko/puregram/item/maurten-gel-100/", "ko", `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product"}</script>`);
+
+      fs.writeFileSync(path.join(tmpDist, "ads.txt"), "google.com, pub-8587506565277191, DIRECT, f08c47fec0942fa0\n");
+      fs.writeFileSync(path.join(tmpDist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${subSite}/sitemap-index.xml\n`);
+      fs.mkdirSync(path.join(tmpDist, "og"), { recursive: true });
+      const minimalPng = Buffer.concat([PNG_SIGNATURE, Buffer.alloc(16, 0)]);
+      for (const f of REQUIRED_OG_IMAGES) {
+        fs.writeFileSync(path.join(tmpDist, "og", f), minimalPng);
+      }
+
+      const indexEntries = REQUIRED_SPLIT_SITEMAPS.map(
+        (s) => `<sitemap><loc>${subSite}/${s.file}</loc></sitemap>`
+      ).join("\n");
+      fs.writeFileSync(
+        path.join(tmpDist, "sitemap-index.xml"),
+        `<?xml version="1.0"?><sitemapindex>${indexEntries}</sitemapindex>`,
+        "utf8"
+      );
+      for (const s of REQUIRED_SPLIT_SITEMAPS) {
+        const targetRoute = `/${s.locale}/${s.vertical}/`;
+        writeSubPage(targetRoute, s.locale);
+        fs.writeFileSync(
+          path.join(tmpDist, s.file),
+          `<?xml version="1.0"?><urlset><url><loc>${subSite}${targetRoute}</loc></url></urlset>`,
+          "utf8"
+        );
+      }
+
+      // Run WITHOUT siteUrl or basePath overrides -> auto-inference must make it 100% PASS!
+      const autoPass = runStage6HtmlQa({
+        distDir: tmpDist,
+        minCorePages: 10,
+        requireSearchIndex: false,
+      });
+      assert.equal(autoPass.overall_passed, true, JSON.stringify(autoPass.failures, null, 2));
+      assert.equal(autoPass.site_url, subSite);
+
+      // 3. Inject iHerb plain text, PureGram HTML YMYL text, bad <script type="application/json"> affiliate, and bad JS bundle template
+      writeSubPage(
+        "/en/puregram/item/maurten-gel-100/",
+        "en",
+        `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product"}</script>
+         <p>Compare with iHerb pricing. This formula treats disease fast.</p>
+         <script type="application/json">{"buttons":[{"url":"https://www.amazon.com/dp/B09VPHVT2Z","rel":"noopener"}]}</script>
+         <script>const bad = '<a href="https://www.amazon.com/dp/B09VPHVT2Z" data-affiliate-store="Amazon US">Buy</a>';</script>`
+      );
+      fs.mkdirSync(path.join(tmpDist, "_astro"), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmpDist, "_astro", "studio.js"),
+        `const tpl = '<a href="https://www.coupang.com/np/search?q=gel" data-affiliate-store="Coupang KR" rel="noopener">Go</a>';`,
+        "utf8"
+      );
+
+      const failRes = runStage6HtmlQa({
+        distDir: tmpDist,
+        minCorePages: 10,
+        requireSearchIndex: false,
+      });
+      assert.equal(failRes.overall_passed, false);
+      const failChecks = new Set(failRes.failures.map((f) => f.check));
+      assert.ok(failChecks.has("forbidden_iherb_text"));
+      assert.ok(failChecks.has("puregram_ymyl_forbidden_term"));
+      assert.ok(failChecks.has("dynamic_affiliate_tag_missing"));
+      assert.ok(failChecks.has("dynamic_affiliate_payload_rel_invalid"));
+      assert.ok(failChecks.has("dynamic_affiliate_script_rel_invalid"));
+
+      // Direct helper sanity check
+      const cleanScript = `<a href="\${esc(btn.url)}" rel="sponsored nofollow noopener" data-affiliate-store="Amazon US">Buy</a>`;
+      assert.equal(scanDynamicAffiliateScriptTemplates(cleanScript).length, 0);
+      const cleanJsonHtml = `<script type="application/json">{"url":"https://www.amazon.com/dp/B09VPHVT2Z?tag=kbu3986-20","rel":"sponsored nofollow noopener"}</script>`;
+      assert.equal(auditHtmlScriptAffiliates(cleanJsonHtml).issues.length, 0);
     } finally {
       fs.rmSync(tmpDist, { recursive: true, force: true });
     }
